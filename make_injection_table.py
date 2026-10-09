@@ -4,17 +4,17 @@ import astropy.constants as c
 
 # input parameters 
 
-nx1 = 256
-x1min = -100
-x1max = 100
+nx1 = 128
+x1min = -250 
+x1max = 250
 
-nx2 = 256
-x2min = -100 
-x2max = 100 
+nx2 = 128
+x2min = -250
+x2max = 250 
 
-nx3 = 256
-x3min = -100
-x3max = 100
+nx3 = 512
+x3min = -1000
+x3max = 1000
 
 t_end = 500*u.Myr
 
@@ -65,8 +65,7 @@ x2pos = (np.floor((np.random.uniform(*x2_lims, N_injs) - x2min) / dx2 + 0.5) + 0
 x3pos = (np.floor((np.random.uniform(*x3_lims, N_injs) - x3min) / dx3 + 0.5) + 0.5) * dx3 + x3min
 injection_table = np.vstack((injTime, x1pos, x2pos, x3pos)).T
 
-np.savetxt("injection_smallbox.txt", injection_table, header="Time[Myr] x1[pc] x2[pc] x3[pc]", fmt="%0.6f")
-
+np.savetxt("injection_table_250x250x1.txt", injection_table, header="Time[Myr] x1[pc] x2[pc] x3[pc]", fmt="%0.6f")
 
 
 """
