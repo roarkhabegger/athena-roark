@@ -346,7 +346,7 @@ int ShockRefinementCondition(MeshBlock *pmb) {
     for (int k = pmb->ks; k <= pmb->ke; ++k) {
       for (int j = pmb->js; j <= pmb->je; ++j) {
         for (int i = pmb->is; i <= pmb->ie; ++i) {
-          if (pmb->pscalars->s(2,k,j,i) != 0.0) return 1;
+          if (pmb->pscalars->s(2,k,j,i) > 0.9) return 1;
         }
       }
     }
@@ -368,6 +368,10 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "e Scale    = " << e_scale << std::endl;
     std::cout << "B Scale    = " << B_scale << std::endl;
     std::cout << "multilevel = " << multilevel << std::endl;
+
+    if ((NSCALARS > 0) && (NSCALARS !=4)) { 
+      throw std::runtime_error("### FATAL ERROR in realGrav_SN_table.cpp: Wrong number of NScalars, Should Be 4");
+    }
   }
 
   //Load in parameters
@@ -403,6 +407,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     gravity = grav_none;
     potential = pot_none;
   }
+
+
 
   A = pin->GetOrAddReal("problem","A",30.0); // surface density in Msun/pc^2
   B = pin->GetOrAddReal("problem","B",100.0); // scale height in pc
@@ -543,6 +549,10 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   Real MinFactor = pin->GetOrAddReal("problem","HeatingMinFactor",1e-2);
   HeatingRate = dens0 * lambda(T0/T_scale) ;//pin->GetOrAddReal("problem","HeatingRate",2e-26)/(e_scale/t_scale);
   HeatingMin = dens0*MinFactor * lambda(T0/T_scale) ;
+  if (MinFactor < 2*FLT_MIN){
+    HeatingRate = 0.0;
+    HeatingMin = 0.0;
+  }
   // cool_CFL = pin->GetOrAddReal("problem","cool_CFL",0.5);
   EnrollUserExplicitSourceFunction(mySource);
 
@@ -630,23 +640,23 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
 void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
-  AllocateUserOutputVariables(2);
-  return;
+  // AllocateUserOutputVariables(2);
+  // return;
 }
 
 // can just change it to the user out var being potential and gravity, respectively, and the init stuff above will take care of which one
 
 void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
 {
-  for(int k=ks; k<=ke; k++) {
-    for(int j=js; j<=je; j++) {
-      for(int i=is; i<=ie; i++) {
-        Real z = pcoord->x3v(k);
-        user_out_var(0,k,j,i) = potential(z);
-        user_out_var(1,k,j,i) = gravity(z);
-      }
-    }
-  }
+  // for(int k=ks; k<=ke; k++) {
+  //   for(int j=js; j<=je; j++) {
+  //     for(int i=is; i<=ie; i++) {
+  //       Real z = pcoord->x3v(k);
+  //       user_out_var(0,k,j,i) = potential(z);
+  //       user_out_var(1,k,j,i) = gravity(z);
+  //     }
+  //   }
+  // }
 }
 
 
@@ -688,6 +698,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
           pscalars->s(0,k,j,i) = 0.0;
           pscalars->s(1,k,j,i) = 0.0;
           pscalars->s(2,k,j,i) = 0.0;
+          pscalars->s(3,k,j,i) = 0.0;
         }
       }
     }
@@ -834,6 +845,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         Real heat_diss = 0.0;
         if (NSCALARS > 0) {
           cons_scalar(2,k,j,i) = 0.0;
+          cons_scalar(3,k,j,i) = 0.0;
           // Calculate the Cartesian velocity-gradient tensor at the central cell.
           const Real dvx_dx = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1)) / (2.0*dx1);
           const Real dvx_dy = (prim(IVX,k,j+1,i) - prim(IVX,k,j-1,i)) / (2.0*dx2);
@@ -868,7 +880,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
               IsShock(prim(IDN,k,j,i), prim(IVZ,k,j,i), prim(IPR,k,j,i), prim(IDN,k+1,j,i), prim(IVZ,k+1,j,i), prim(IPR,k+1,j,i)));
           const Real rank_str = std::sqrt(SQR(x_sh) + SQR(y_sh) + SQR(z_sh));
           const bool is_sh = (div_v < 0.0 && comp >= comp_tol && rank_str >= rank_tol);
-
+          
           // Calculate dissipated energy
           Real P_ad = p * pow(cons(IDN,k,j,i)/d,gm1+1);
           Real ME = 0.5*(bcc(IB1,k,j,i)*bcc(IB1,k,j,i) + bcc(IB2,k,j,i)*bcc(IB2,k,j,i) + bcc(IB3,k,j,i)*bcc(IB3,k,j,i));
@@ -876,10 +888,13 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
           Real Eth = cons(IEN,k,j,i) - KE - ME;
           Real P_true = gm1*(Eth);
           Real dS = std::max(P_true - P_ad, 0.0);
+          Real rho_after = prim(IDN,k,j,i) * std::exp(-div_v * dt);
+
           if ((dS > eps_floor) && is_sh) {
             cons_scalar(0,k,j,i) += dS/gm1;
-            cons_scalar(2,k,j,i) = cons(IDN,k,j,i)/d;
+            cons_scalar(2,k,j,i) = rho_after/d;
           }
+          cons_scalar(3,k,j,i) = div_v;
         }
 
 
