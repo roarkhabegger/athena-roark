@@ -1,0 +1,11 @@
+python3 configure.py \
+ --prob=realGrav_SN_table \
+ --nghost=4 \
+ --eos="adiabatic" \
+ --nscalars=2 \
+ --flux=lhlld \
+ -b \
+ -hdf5 \
+ -mpi \
+ -h5double \
+ --hdf5_path=/opt/cray/pe/hdf5-parallel/1.14.3.9/gnu/12.2
