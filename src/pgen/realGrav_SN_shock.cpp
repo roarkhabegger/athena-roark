@@ -331,14 +331,37 @@ Real Yinv(Real y) {
   return T / T_scale; // return in code units
 }
 
-Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2) {
-  if (std::abs(rho2 - rho1) / std::max(rho1,rho2) < 1e-10) {
-    return 0.0;
-  }
-  Real vs = (rho2 * v2 - rho1*v1) / (rho2 - rho1);
-  Real mom1 = rho1 * SQR(v1 - vs) + p1;
-  Real mom2 = rho2 * SQR(v2 - vs) + p2;
-  return std::abs(mom2 - mom1) / std::max(mom1,mom2);
+// Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2) {
+//   if (std::abs(rho2 - rho1) / std::max(rho1,rho2) < 1e-10) {
+//     return 0.0;
+//   }
+//   Real vs = (rho2 * v2 - rho1*v1) / (rho2 - rho1);
+//   Real mom1 = rho1 * SQR(v1 - vs) + p1;
+//   Real mom2 = rho2 * SQR(v2 - vs) + p2;
+//   return std::abs(mom2 - mom1) / std::max(mom1,mom2);
+// }
+
+void WhereTo(const Real n[3], int up[3]){
+    const Real a[3] = {std::abs(n[0]), std::abs(n[1]), std::abs(n[2])};
+
+    // Pick neighbor cell whose direction closest aligns to shock normal
+    int i0 = 0, i1 = 1, i2 = 2;                 // sort indices by descending |n|
+    if (a[i0] < a[i1]) std::swap(i0, i1);
+    if (a[i1] < a[i2]) std::swap(i1, i2);
+    if (a[i0] < a[i1]) std::swap(i0, i1);
+
+    const Real C1 = a[i0];
+    const Real C2 = (a[i0] + a[i1]) / std::sqrt(2.0);
+    const Real C3 = (a[i0] + a[i1] + a[i2]) / std::sqrt(3.0);
+
+    int ksel = 1; Real best = C1;
+    if (C2 > best) { best = C2; ksel = 2; }
+    if (C3 > best) { best = C3; ksel = 3; }
+
+    // int up[3] = {0, 0, 0};
+    const int idx[3] = {i0, i1, i2};
+    for (int m = 0; m < ksel; ++m) up[idx[m]] = (n[idx[m]] > 0) ? 1 : -1;
+          
 }
 
 int ShockRefinementCondition(MeshBlock *pmb) {
@@ -539,13 +562,13 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   aks.NewAthenaArray(Tbins);
   LN_arr.NewAthenaArray(1);
   Tmax_arr.NewAthenaArray(1);
-  HDF5ReadRealArray(cooling_file, "Yks", 2, start_file, count_fileY, 1, start_mem, count_memY, Yks);
-  HDF5ReadRealArray(cooling_file, "Lks", 2, start_file, count_fileT, 1, start_mem, count_memT, Lks);
-  HDF5ReadRealArray(cooling_file, "aks", 2, start_file, count_fileT, 1, start_mem, count_memT, aks);
-  HDF5ReadRealArray(cooling_file, "Tlows", 1, start_mem, count_memT, 1, start_mem, count_memT, Tlows);
-  HDF5ReadRealArray(cooling_file, "Tupps", 1, start_mem, count_memT, 1, start_mem, count_memT, Tupps);
-  Tmax_arr(0) = HDF5ReadRealScalar(cooling_file, "Tmax");
-  HDF5ReadRealArray(cooling_file, "LN", 1, start_fileLN, count_scalar, 1, start_mem, count_scalar, LN_arr);
+  HDF5ReadRealArray(cooling_file.c_str(), "Yks", 2, start_file, count_fileY, 1, start_mem, count_memY, Yks);
+  HDF5ReadRealArray(cooling_file.c_str(), "Lks", 2, start_file, count_fileT, 1, start_mem, count_memT, Lks);
+  HDF5ReadRealArray(cooling_file.c_str(), "aks", 2, start_file, count_fileT, 1, start_mem, count_memT, aks);
+  HDF5ReadRealArray(cooling_file.c_str(), "Tlows", 1, start_mem, count_memT, 1, start_mem, count_memT, Tlows);
+  HDF5ReadRealArray(cooling_file.c_str(), "Tupps", 1, start_mem, count_memT, 1, start_mem, count_memT, Tupps);
+  Tmax_arr(0) = HDF5ReadRealScalar(cooling_file.c_str(), "Tmax");
+  HDF5ReadRealArray(cooling_file.c_str(), "LN", 1, start_fileLN, count_scalar, 1, start_mem, count_scalar, LN_arr);
   Real MinFactor = pin->GetOrAddReal("problem","HeatingMinFactor",1e-2);
   HeatingRate = dens0 * lambda(T0/T_scale) ;//pin->GetOrAddReal("problem","HeatingRate",2e-26)/(e_scale/t_scale);
   HeatingMin = dens0*MinFactor * lambda(T0/T_scale) ;
@@ -591,7 +614,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     } 
     AthenaArray<Real> errT;
     errT.NewAthenaArray(2*Tbins+1);
-    Real MaxErr = 1e-12;
+    Real MaxErr = 1e-10;
 
     for (int i=0; i<Tbins; i++) {
       errT(2*i) = Yinv( Y(Tlows(i)/T_scale) ) /(Tlows(i) / T_scale)  - 1; 
@@ -725,8 +748,8 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
       }
     }
     if (block_size.nx3 > 1) {
-      for (int k=ks; k<=ke; ++k) {
-        for (int j=js; j<=je+1; ++j) {
+      for (int k=ks; k<=ke+1; ++k) {
+        for (int j=js; j<=je; ++j) {
           for (int i=is; i<=ie; ++i) {
             pfield->b.x3f(k,j,i) = 0.0;
           }
@@ -734,8 +757,8 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
       }
     }
     if (block_size.nx2 > 1) {
-      for (int k=ks; k<=ke+1; ++k) {
-        for (int j=js; j<=je; ++j) {
+      for (int k=ks; k<=ke; ++k) {
+        for (int j=js; j<=je+1; ++j) {
           for (int i=is; i<=ie; ++i) {
             Real x3 = pcoord->x3v(k);
             Real T0 = pres0/dens0;
@@ -842,59 +865,155 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         Real cellVol = pmb->pcoord->GetCellVolume(k,j,i);
 
         // Estimate heat dissipation
+        // Roark's Bad Old Way
+        // Real heat_diss = 0.0;
+        // if (NSCALARS > 0) {
+        //   cons_scalar(2,k,j,i) = 0.0;
+        //   cons_scalar(3,k,j,i) = 0.0;
+        //   // Calculate the Cartesian velocity-gradient tensor at the central cell.
+        //   const Real dvx_dx = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1)) / (2.0*dx1);
+        //   const Real dvx_dy = (prim(IVX,k,j+1,i) - prim(IVX,k,j-1,i)) / (2.0*dx2);
+        //   const Real dvx_dz = (prim(IVX,k+1,j,i) - prim(IVX,k-1,j,i)) / (2.0*dx3);
+        //   const Real dvy_dx = (prim(IVY,k,j,i+1) - prim(IVY,k,j,i-1)) / (2.0*dx1);
+        //   const Real dvy_dy = (prim(IVY,k,j+1,i) - prim(IVY,k,j-1,i)) / (2.0*dx2);
+        //   const Real dvy_dz = (prim(IVY,k+1,j,i) - prim(IVY,k-1,j,i)) / (2.0*dx3);
+        //   const Real dvz_dx = (prim(IVZ,k,j,i+1) - prim(IVZ,k,j,i-1)) / (2.0*dx1);
+        //   const Real dvz_dy = (prim(IVZ,k,j+1,i) - prim(IVZ,k,j-1,i)) / (2.0*dx2);
+        //   const Real dvz_dz = (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i)) / (2.0*dx3);
+
+        //   const Real div_v = dvx_dx + dvy_dy + dvz_dz;
+        //   const Real strain_sq = SQR(dvx_dx) + SQR(dvy_dy) + SQR(dvz_dz);
+        //   const Real sxy = 0.5 * (dvx_dy + dvy_dx);
+        //   const Real sxz = 0.5 * (dvx_dz + dvz_dx);
+        //   const Real syz = 0.5 * (dvy_dz + dvz_dy);
+        //   const Real strain_norm_sq = strain_sq +2.0 * (SQR(sxy) + SQR(sxz) + SQR(syz));
+        //   const Real wxy = 0.5 * (dvx_dy - dvy_dx);
+        //   const Real wxz = 0.5 * (dvx_dz - dvz_dx);
+        //   const Real wyz = 0.5 * (dvy_dz - dvz_dy);
+        //   const Real rot = 2.0 * (SQR(wxy) + SQR(wxz) + SQR(wyz));
+        //   const Real grad_norm_sq = 3.0 * strain_norm_sq + rot;
+        //   const Real comp = grad_norm_sq > 0.0 ? SQR(div_v) / grad_norm_sq : 0.0;
+        //   const Real x_sh = std::max(
+        //       IsShock(prim(IDN,k,j,i), prim(IVX,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j,i-1), prim(IVX,k,j,i-1), prim(IPR,k,j,i-1)),
+        //       IsShock(prim(IDN,k,j,i), prim(IVX,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j,i+1), prim(IVX,k,j,i+1), prim(IPR,k,j,i+1)));
+        //   const Real y_sh = std::max(
+        //       IsShock(prim(IDN,k,j,i), prim(IVY,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j-1,i), prim(IVY,k,j-1,i), prim(IPR,k,j-1,i)),
+        //       IsShock(prim(IDN,k,j,i), prim(IVY,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j+1,i), prim(IVY,k,j+1,i), prim(IPR,k,j+1,i)));
+        //   const Real z_sh = std::max(
+        //       IsShock(prim(IDN,k,j,i), prim(IVZ,k,j,i), prim(IPR,k,j,i), prim(IDN,k-1,j,i), prim(IVZ,k-1,j,i), prim(IPR,k-1,j,i)),
+        //       IsShock(prim(IDN,k,j,i), prim(IVZ,k,j,i), prim(IPR,k,j,i), prim(IDN,k+1,j,i), prim(IVZ,k+1,j,i), prim(IPR,k+1,j,i)));
+        //   const Real rank_str = std::sqrt(SQR(x_sh) + SQR(y_sh) + SQR(z_sh));
+        //   const bool is_sh = (div_v < 0.0 && comp >= comp_tol && rank_str >= rank_tol);
+          
+        //   // Calculate dissipated energy
+        //   Real P_ad = p * pow(cons(IDN,k,j,i)/d,gm1+1);
+        //   Real ME = 0.5*(bcc(IB1,k,j,i)*bcc(IB1,k,j,i) + bcc(IB2,k,j,i)*bcc(IB2,k,j,i) + bcc(IB3,k,j,i)*bcc(IB3,k,j,i));
+        //   Real KE = 0.5 * (cons(IM1,k,j,i)*cons(IM1,k,j,i) + cons(IM2,k,j,i)*cons(IM2,k,j,i) + cons(IM3,k,j,i)*cons(IM3,k,j,i)) / cons(IDN,k,j,i);
+        //   Real Eth = cons(IEN,k,j,i) - KE - ME;
+        //   Real P_true = gm1*(Eth);
+        //   Real dS = std::max(P_true - P_ad, 0.0);
+        //   Real rho_after = prim(IDN,k,j,i) * std::exp(-div_v * dt);
+
+        //   if ((dS > eps_floor) && is_sh) {
+        //     cons_scalar(0,k,j,i) += dS/gm1;
+        //     cons_scalar(2,k,j,i) = rho_after/d;
+        //   }
+        //   cons_scalar(3,k,j,i) = div_v;
+        // }
+
+
+        // Mateusz's new cool way
+        // Need to calculate heat dissipated in cons_scalar 0
+        // Need shock flag in 2 
+        // Need raw DivV in 3
+        // Only 0 is cumulative
         Real heat_diss = 0.0;
         if (NSCALARS > 0) {
           cons_scalar(2,k,j,i) = 0.0;
           cons_scalar(3,k,j,i) = 0.0;
-          // Calculate the Cartesian velocity-gradient tensor at the central cell.
+
+          // Calculate velocity Divergence
           const Real dvx_dx = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1)) / (2.0*dx1);
-          const Real dvx_dy = (prim(IVX,k,j+1,i) - prim(IVX,k,j-1,i)) / (2.0*dx2);
-          const Real dvx_dz = (prim(IVX,k+1,j,i) - prim(IVX,k-1,j,i)) / (2.0*dx3);
-          const Real dvy_dx = (prim(IVY,k,j,i+1) - prim(IVY,k,j,i-1)) / (2.0*dx1);
           const Real dvy_dy = (prim(IVY,k,j+1,i) - prim(IVY,k,j-1,i)) / (2.0*dx2);
-          const Real dvy_dz = (prim(IVY,k+1,j,i) - prim(IVY,k-1,j,i)) / (2.0*dx3);
-          const Real dvz_dx = (prim(IVZ,k,j,i+1) - prim(IVZ,k,j,i-1)) / (2.0*dx1);
-          const Real dvz_dy = (prim(IVZ,k,j+1,i) - prim(IVZ,k,j-1,i)) / (2.0*dx2);
           const Real dvz_dz = (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i)) / (2.0*dx3);
 
           const Real div_v = dvx_dx + dvy_dy + dvz_dz;
-          const Real strain_sq = SQR(dvx_dx) + SQR(dvy_dy) + SQR(dvz_dz);
-          const Real sxy = 0.5 * (dvx_dy + dvy_dx);
-          const Real sxz = 0.5 * (dvx_dz + dvz_dx);
-          const Real syz = 0.5 * (dvy_dz + dvz_dy);
-          const Real strain_norm_sq = strain_sq +2.0 * (SQR(sxy) + SQR(sxz) + SQR(syz));
-          const Real wxy = 0.5 * (dvx_dy - dvy_dx);
-          const Real wxz = 0.5 * (dvx_dz - dvz_dx);
-          const Real wyz = 0.5 * (dvy_dz - dvz_dy);
-          const Real rot = 2.0 * (SQR(wxy) + SQR(wxz) + SQR(wyz));
-          const Real grad_norm_sq = 3.0 * strain_norm_sq + rot;
-          const Real comp = grad_norm_sq > 0.0 ? SQR(div_v) / grad_norm_sq : 0.0;
-          const Real x_sh = std::max(
-              IsShock(prim(IDN,k,j,i), prim(IVX,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j,i-1), prim(IVX,k,j,i-1), prim(IPR,k,j,i-1)),
-              IsShock(prim(IDN,k,j,i), prim(IVX,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j,i+1), prim(IVX,k,j,i+1), prim(IPR,k,j,i+1)));
-          const Real y_sh = std::max(
-              IsShock(prim(IDN,k,j,i), prim(IVY,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j-1,i), prim(IVY,k,j-1,i), prim(IPR,k,j-1,i)),
-              IsShock(prim(IDN,k,j,i), prim(IVY,k,j,i), prim(IPR,k,j,i), prim(IDN,k,j+1,i), prim(IVY,k,j+1,i), prim(IPR,k,j+1,i)));
-          const Real z_sh = std::max(
-              IsShock(prim(IDN,k,j,i), prim(IVZ,k,j,i), prim(IPR,k,j,i), prim(IDN,k-1,j,i), prim(IVZ,k-1,j,i), prim(IPR,k-1,j,i)),
-              IsShock(prim(IDN,k,j,i), prim(IVZ,k,j,i), prim(IPR,k,j,i), prim(IDN,k+1,j,i), prim(IVZ,k+1,j,i), prim(IPR,k+1,j,i)));
-          const Real rank_str = std::sqrt(SQR(x_sh) + SQR(y_sh) + SQR(z_sh));
-          const bool is_sh = (div_v < 0.0 && comp >= comp_tol && rank_str >= rank_tol);
-          
-          // Calculate dissipated energy
-          Real P_ad = p * pow(cons(IDN,k,j,i)/d,gm1+1);
-          Real ME = 0.5*(bcc(IB1,k,j,i)*bcc(IB1,k,j,i) + bcc(IB2,k,j,i)*bcc(IB2,k,j,i) + bcc(IB3,k,j,i)*bcc(IB3,k,j,i));
-          Real KE = 0.5 * (cons(IM1,k,j,i)*cons(IM1,k,j,i) + cons(IM2,k,j,i)*cons(IM2,k,j,i) + cons(IM3,k,j,i)*cons(IM3,k,j,i)) / cons(IDN,k,j,i);
-          Real Eth = cons(IEN,k,j,i) - KE - ME;
-          Real P_true = gm1*(Eth);
-          Real dS = std::max(P_true - P_ad, 0.0);
-          Real rho_after = prim(IDN,k,j,i) * std::exp(-div_v * dt);
 
-          if ((dS > eps_floor) && is_sh) {
-            cons_scalar(0,k,j,i) += dS/gm1;
-            cons_scalar(2,k,j,i) = rho_after/d;
-          }
           cons_scalar(3,k,j,i) = div_v;
+
+          // Calculate heat dissipated and compression ratio
+          // Shock Zone candidates need 
+          // (1) divV < 0
+          // (2) downstream density lower than upstream (compression)
+          // (3) projected velocity along shock normal exceeds RH jump at Min Mach number
+
+          const Real drho_dx = (prim(IDN,k,j,i+1) - prim(IDN,k,j,i-1)) / (2.0*dx1);
+          const Real drho_dy = (prim(IDN,k,j+1,i) - prim(IDN,k,j-1,i)) / (2.0*dx2);
+          const Real drho_dz = (prim(IDN,k+1,j,i) - prim(IDN,k-1,j,i)) / (2.0*dx3);
+          const Real grad_rho_mag = std::sqrt(drho_dx*drho_dx + drho_dy*drho_dy + drho_dz*drho_dz);
+          const Real nhatx = grad_rho_mag > 0 ? -1*drho_dx / grad_rho_mag : 0.0;
+          const Real nhaty = grad_rho_mag > 0 ? -1*drho_dy / grad_rho_mag : 0.0;
+          const Real nhatz = grad_rho_mag > 0 ? -1*drho_dz / grad_rho_mag : 0.0;
+          
+          const Real n[3] = {nhatx, nhaty, nhatz};
+          int up[3] = {0, 0, 0};
+
+          WhereTo(n, up);
+          // Pick neighbor cell whose direction closest aligns to shock normal
+          // const Real a[3] = {std::abs(n[0]), std::abs(n[1]), std::abs(n[2])};
+          // int i0 = 0, i1 = 1, i2 = 2;                 // sort indices by descending |n|
+          // if (a[i0] < a[i1]) std::swap(i0, i1);
+          // if (a[i1] < a[i2]) std::swap(i1, i2);
+          // if (a[i0] < a[i1]) std::swap(i0, i1);
+
+          // const Real C1 = a[i0];
+          // const Real C2 = (a[i0] + a[i1]) / std::sqrt(2.0);
+          // const Real C3 = (a[i0] + a[i1] + a[i2]) / std::sqrt(3.0);
+
+          // int ksel = 1; Real best = C1;
+          // if (C2 > best) { best = C2; ksel = 2; }
+          // if (C3 > best) { best = C3; ksel = 3; }
+
+          
+          // const int idx[3] = {i0, i1, i2};
+          // for (int m = 0; m < ksel; ++m) up[idx[m]] = (n[idx[m]] > 0) ? 1 : -1;
+          const int up_x = up[0];
+          const int up_y = up[1];
+          const int up_z = up[2];
+
+          const Real rho_up = prim(IDN,k+up_z,j+up_y,i+up_x);
+          const Real rho_down = prim(IDN,k-up_z,j-up_y,i-up_x);
+          const Real P_up = prim(IPR,k+up_z,j+up_y,i+up_x);
+          const Real P_down = prim(IPR,k-up_z,j-up_y,i-up_x);
+          const Real vx_up = prim(IVX,k+up_z,j+up_y,i+up_x);
+          const Real vx_down = prim(IVX,k-up_z,j-up_y,i-up_x);
+          const Real vy_up = prim(IVY,k+up_z,j+up_y,i+up_x);
+          const Real vy_down = prim(IVY,k-up_z,j-up_y,i-up_x);
+          const Real vz_up = prim(IVZ,k+up_z,j+up_y,i+up_x);
+          const Real vz_down = prim(IVZ,k-up_z,j-up_y,i-up_x);
+
+          const Real vs_x = (vx_down - vx_up) * n[0];
+          const Real vs_y = (vy_down - vy_up) * n[1];
+          const Real vs_z = (vz_down - vz_up) * n[2];
+
+          const Real comp = rho_down / rho_up;
+          const Real cs_up = std::sqrt((gm1+1.0)*P_up/rho_up);
+
+          const Real Mach_min = 1.3;
+          const Real rh_cond = vs_x + vs_y + vs_z
+              - (2.0*cs_up/(gm1+2)) * (SQR(Mach_min) - 1)/Mach_min;
+          
+          const bool is_sh = (div_v < 0) && (comp >= 1.0) && (rh_cond >= 0);
+          if (is_sh) {
+            cons_scalar(2,k,j,i) = 1.0; 
+            Real P_ad = p * pow(cons(IDN,k,j,i)/d,gm1+1);
+            Real ME = 0.5*(bcc(IB1,k,j,i)*bcc(IB1,k,j,i) + bcc(IB2,k,j,i)*bcc(IB2,k,j,i) + bcc(IB3,k,j,i)*bcc(IB3,k,j,i));
+            Real KE = 0.5 * (cons(IM1,k,j,i)*cons(IM1,k,j,i) + cons(IM2,k,j,i)*cons(IM2,k,j,i) + cons(IM3,k,j,i)*cons(IM3,k,j,i)) / cons(IDN,k,j,i);
+            Real Eth = cons(IEN,k,j,i) - KE - ME;
+            Real P_true = gm1*(Eth);
+            Real dS = std::max(P_true - P_ad, 0.0);
+            cons_scalar(0,k,j,i) += dS / gm1;
+          }
         }
 
 
