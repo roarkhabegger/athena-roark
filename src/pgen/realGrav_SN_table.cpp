@@ -40,8 +40,8 @@
 #include "../inputs/hdf5_reader.hpp"
 #include "../scalars/scalars.hpp"
 
-#if NSCALARS != 2
-#error "realGrav_SN_table requires exactly NSCALARS=2"
+#if NSCALARS != 3
+#error "realGrav_SN_table requires exactly NSCALARS=3 (0: rho*e, 1: metallicity, 2: cooling diagnostic)"
 #endif
 
 
@@ -156,6 +156,7 @@ Real MyTimeStep(MeshBlock *pmb);
 
 //Floors for Diode boundary conds
 Real dfloor, pfloor; // Floor values for density and rpessure
+Real de_threshold;   // energy switch: thermal fraction E_th/E below which rho*e is used
 
 //x3 boundaries with vacuum
 void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
@@ -401,6 +402,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   pfloor = pin->GetReal("hydro","pfloor");
   dfloor = pin->GetReal("hydro","dfloor");
+  de_threshold = pin->GetOrAddReal("problem","de_threshold",1.0e-2);
 
   max_dt = pin->GetOrAddReal("problem","max_dt",FLT_MAX);
   max_CoolAdRatio = pin->GetOrAddReal("problem","max_CoolAdRatio",0.1);
@@ -674,8 +676,9 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
             + 0.5 * (SQR(phydro->u(IM1, k, j, i))+ SQR(phydro->u(IM2, k, j, i))+ SQR(phydro->u(IM3, k, j, i)))/ phydro->u(IDN, k, j, i);
         }
         if (NSCALARS > 0) {
-          pscalars->s(0,k,j,i) = Z0*dens;
-          pscalars->s(1,k,j,i) = 0.0;
+          pscalars->s(0,k,j,i) = pres/gm1;   // rho*e, initial internal energy density
+          pscalars->s(1,k,j,i) = Z0*dens;    // metallicity
+          pscalars->s(2,k,j,i) = 0.0;        // cooling-energy diagnostic
         }
       }
     }
@@ -799,6 +802,17 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
       for (int i=pmb->is; i<=pmb->ie; ++i) {
         Real d = prim(IDN,k,j,i);
         Real p = prim(IPR,k,j,i);
+
+        // energy switch on post-flux state: E_th = E - KE - E_B
+        const Real ke_c = 0.5*(SQR(cons(IM1,k,j,i)) + SQR(cons(IM2,k,j,i))
+                               + SQR(cons(IM3,k,j,i)))/cons(IDN,k,j,i);
+        const Real eb_c = MAGNETIC_FIELDS_ENABLED
+            ? 0.5*(SQR(bcc(IB1,k,j,i)) + SQR(bcc(IB2,k,j,i)) + SQR(bcc(IB3,k,j,i)))
+            : 0.0;
+        const Real frac_c = (cons(IEN,k,j,i) - ke_c - eb_c)/cons(IEN,k,j,i);
+        const bool unhealthy = !(frac_c >= de_threshold);  // NaN counts as unhealthy
+        const Real p_best = unhealthy ? std::max(gm1*cons_scalar(0,k,j,i), pfloor) : p;
+
         Real x1 = pmb->pcoord->x1v(i);
         Real x2 = pmb->pcoord->x2v(j);
         Real x3 = pmb->pcoord->x3v(k);
@@ -808,8 +822,16 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         Real cellVol = pmb->pcoord->GetCellVolume(k,j,i);
         
 
+        // pdV on rho*e from start-of-stage state; E has no pdV term (already in its flux)
+        if (NSCALARS > 0) {
+          const Real divv = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1))/(2.0*dx1)
+                          + (prim(IVY,k,j+1,i) - prim(IVY,k,j-1,i))/(2.0*dx2)
+                          + (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i))/(2.0*dx3);
+          cons_scalar(0,k,j,i) -= dt*p_best*divv;
+        }
+
         // GRAVITY
-        
+
         Real grav = gravity(x3);
         Real src = dt*d*grav;
 
@@ -818,15 +840,16 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         
 
         //COOLING and HEATING
-        if ((d> dfloor) && (p> pfloor) ) {
+        if ((d> dfloor) && (p_best> pfloor) ) {
         // if (d> dfloor)  {
-          Real T = p/d;
+          Real T = p_best/d;
           if (T <= Tfloor) {
             // Cooling is disabled below the floor; do not artificially heat the cell.
           } else if (T >= Tceil) {
             // Apply ceiling cooling
             // cons(IEN,k,j,i) -= d*d*dt*lambda(T);
             cons(IEN,k,j,i) += (Tceil - T)*d/(gm1);
+            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
           } else {
             // get basic temp prediction from operator split
             Real T_heat = Heating(x3)*(gm1)* dt + T;
@@ -857,8 +880,22 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             } 
             cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
             if (NSCALARS > 0) {
-              cons_scalar(1,k,j,i) += std::max((T-T_new),0.0)*d/(gm1);
+              cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);   // thermal: rho*e follows
+              cons_scalar(2,k,j,i) += std::max((T-T_new),0.0)*d/(gm1);
             }
+          }
+        }
+
+        // reconcile energy with the switch decision (before injection)
+        {
+          const Real ke_f = 0.5*(SQR(cons(IM1,k,j,i)) + SQR(cons(IM2,k,j,i))
+                                 + SQR(cons(IM3,k,j,i)))/cons(IDN,k,j,i);
+          const Real eth_f = cons(IEN,k,j,i) - ke_f - eb_c;
+          if (eth_f/cons(IEN,k,j,i) >= de_threshold) {
+            cons_scalar(0,k,j,i) = eth_f;
+          } else {
+            cons_scalar(0,k,j,i) = std::max(cons_scalar(0,k,j,i), pfloor/gm1);
+            cons(IEN,k,j,i) = ke_f + eb_c + cons_scalar(0,k,j,i);
           }
         }
 
@@ -876,11 +913,12 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
               const Real dmass = Msn / SN_Vol;
               const Real dthermal = Esn_th / SN_Vol;
               cons(IDN,k,j,i) += dmass;
-              cons_scalar(0,k,j,i) += dmass * Zsn;
+              cons_scalar(1,k,j,i) += dmass * Zsn;   // metallicity
               cons(IM1,k,j,i) += dmass * prim(IVX,k,j,i);
               cons(IM2,k,j,i) += dmass * prim(IVY,k,j,i);
               cons(IM3,k,j,i) += dmass * prim(IVZ,k,j,i);
               cons(IEN,k,j,i) += dthermal + 0.5 * dmass * (SQR(prim(IVX,k,j,i)) + SQR(prim(IVY,k,j,i)) + SQR(prim(IVZ,k,j,i)));
+              cons_scalar(0,k,j,i) += dthermal;
 
               if ((dist > 0.0) && (Esn_mom > 0.0))  {
                 const Real locDens = prim(IDN,k,j,i) + dmass;
@@ -989,6 +1027,16 @@ Real MyTimeStep(MeshBlock *pmb)
 void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
                             FaceField &b, Real time, Real dt,
                             int il, int iu, int jl, int ju, int kl, int ku, int ngh) {
+  // ghost rho*e as primitive r = e (s = dfloor*r = pfloor/(gamma-1))
+  if (NSCALARS > 0) {
+    for (int k=1; k<=ngh; ++k) {
+      for (int j=jl; j<=ju; ++j) {
+        for (int i=il; i<=iu; ++i) {
+          pmb->pscalars->r(0,kl-k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+        }
+      }
+    }
+  }
   for (int n=0; n<(NHYDRO); ++n) {
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) { 
@@ -1055,6 +1103,16 @@ void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
 void DiodeOuterX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
                             FaceField &b, Real time, Real dt,
                             int il, int iu, int jl, int ju, int kl, int ku, int ngh) {
+  // ghost rho*e as primitive r = e (s = dfloor*r = pfloor/(gamma-1))
+  if (NSCALARS > 0) {
+    for (int k=1; k<=ngh; ++k) {
+      for (int j=jl; j<=ju; ++j) {
+        for (int i=il; i<=iu; ++i) {
+          pmb->pscalars->r(0,ku+k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+        }
+      }
+    }
+  }
   for (int n=0; n<(NHYDRO); ++n) {
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) {   
