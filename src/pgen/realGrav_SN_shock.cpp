@@ -544,7 +544,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   
   Tbins = pin->GetOrAddInteger("problem", "Tbins", 600);
-  std::string cooling_file = pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
+  const char cooling_file = pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
   int start_file[2] = {0, 20};
   int count_fileY[2] = {Tbins + 1, 1};
   int count_fileT[2] = {Tbins, 1};
@@ -580,7 +580,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   EnrollUserExplicitSourceFunction(mySource);
 
   if (rank == 0) {
-    std::cout << "Loaded Cooling Function from cooling.hdf5: " << std::endl;
+    std::cout << "Loaded Cooling Function from " << cooling_file << std::endl;
     std::cout << "Tmax = " << Tmax_arr(0) << std::endl;
     std::cout << "LN   = " << LN_arr(0) << std::endl;
     Real Tmax = Tmax_arr(0) / T_scale;
