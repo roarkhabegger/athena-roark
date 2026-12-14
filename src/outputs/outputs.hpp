@@ -2,8 +2,9 @@
 #define OUTPUTS_OUTPUTS_HPP_
 //========================================================================================
 // Athena++ astrophysical MHD code
-// Copyright(C) 2014 James M. Stone <jmstone@princeton.edu> and other code contributors
-// Licensed under the 3-clause BSD License, see LICENSE file for details
+// Copyright(C) 2014 James M. Stone <jmstone@princeton.edu> and other code
+// contributors Licensed under the 3-clause BSD License, see LICENSE file for
+// details
 //========================================================================================
 //! \file outputs.hpp
 //! \brief provides classes to handle ALL types of data output
@@ -11,7 +12,9 @@
 // C headers
 
 // C++ headers
+#include <algorithm>
 #include <cstdio>  // std::size_t
+#include <limits>
 #include <string>
 
 // Athena++ headers
@@ -25,13 +28,14 @@
 #else
 using H5Real = float;
 #define H5T_NATIVE_REAL H5T_NATIVE_FLOAT
-#endif // H5_DOUBLE_PRECISION_ENABLED
-// half-precision HDF5 output needs both a compiler fp16 type and HDF5 >= 1.14.4 built
-// with _Float16; otherwise H5T_NATIVE_FLOAT16 exists but is H5I_INVALID_HID at runtime
+#endif  // H5_DOUBLE_PRECISION_ENABLED
+// half-precision HDF5 output needs both a compiler fp16 type and HDF5 >= 1.14.4
+// built with _Float16; otherwise H5T_NATIVE_FLOAT16 exists but is
+// H5I_INVALID_HID at runtime
 #if defined(fp16_t) && defined(H5T_NATIVE_FLOAT16) && defined(H5_HAVE__FLOAT16)
 #define FP16_HDF5_OUTPUT
 #endif
-#endif // HDF5OUTPUT
+#endif  // HDF5OUTPUT
 
 // forward declarations
 class Mesh;
@@ -40,7 +44,8 @@ class Coordinates;
 
 //----------------------------------------------------------------------------------------
 //! \struct OutputParameters
-//! \brief  container for parameters read from `<output>` block in the input file
+//! \brief  container for parameters read from `<output>` block in the input
+//! file
 
 struct OutputParameters {
   int block_number;
@@ -59,52 +64,69 @@ struct OutputParameters {
   bool orbital_system_output;
   int islice, jslice, kslice;
   Real x1_slice, x2_slice, x3_slice;
-  // TODO(felker): some of the parameters in this class are not initialized in constructor
-  OutputParameters() : block_number(0), next_time(0.0), dt(0.0), file_number(0),
-                       output_slicex1(false),output_slicex2(false),output_slicex3(false),
-                       output_sumx1(false), output_sumx2(false), output_sumx3(false),
-                       include_ghost_zones(false), cartesian_vector(false),
-                       islice(0), jslice(0), kslice(0) {}
+  // TODO(felker): some of the parameters in this class are not initialized in
+  // constructor
+  OutputParameters()
+      : block_number(0),
+        next_time(0.0),
+        dt(0.0),
+        file_number(0),
+        output_slicex1(false),
+        output_slicex2(false),
+        output_slicex3(false),
+        output_sumx1(false),
+        output_sumx2(false),
+        output_sumx3(false),
+        include_ghost_zones(false),
+        cartesian_vector(false),
+        islice(0),
+        jslice(0),
+        kslice(0) {}
 };
 
 //----------------------------------------------------------------------------------------
 //! \struct OutputData
-//! \brief container for output data and metadata; node in nested doubly linked list
+//! \brief container for output data and metadata; node in nested doubly linked
+//! list
 
 struct OutputData {
-  std::string type;        // one of (SCALARS,VECTORS) used for vtk outputs
+  std::string type;  // one of (SCALARS,VECTORS) used for vtk outputs
   std::string name;
   AthenaArray<Real> data;  // array containing data (usually shallow copy/slice)
   // ptrs to previous and next nodes in doubly linked list:
   OutputData *pnext, *pprev;
 
-  OutputData() : pnext(nullptr),  pprev(nullptr) {}
+  OutputData() : pnext(nullptr), pprev(nullptr) {}
 };
 
 //----------------------------------------------------------------------------------------
-//! \brief abstract base class for different output types (modes/formats). Each OutputType
-//! is designed to be a node in a singly linked list created & stored in the Outputs class
+//! \brief abstract base class for different output types (modes/formats). Each
+//! OutputType is designed to be a node in a singly linked list created & stored
+//! in the Outputs class
 
 class OutputType {
  public:
-  // mark single parameter constructors as "explicit" to prevent them from acting as
-  // implicit conversion functions: for f(OutputType arg), prevent f(anOutputParameters)
+  // mark single parameter constructors as "explicit" to prevent them from
+  // acting as implicit conversion functions: for f(OutputType arg), prevent
+  // f(anOutputParameters)
   explicit OutputType(OutputParameters oparams);
 
   // rule of five:
   virtual ~OutputType() = default;
-  // copy constructor and assignment operator (pnext_type, pfirst_data, etc. are shallow
-  // copied)
-  OutputType(const OutputType& copy_other) = default;
-  OutputType& operator=(const OutputType& copy_other) = default;
+  // copy constructor and assignment operator (pnext_type, pfirst_data, etc. are
+  // shallow copied)
+  OutputType(const OutputType &copy_other) = default;
+  OutputType &operator=(const OutputType &copy_other) = default;
   // move constructor and assignment operator
-  OutputType(OutputType&&) = default;
-  OutputType& operator=(OutputType&&) = default;
+  OutputType(OutputType &&) = default;
+  OutputType &operator=(OutputType &&) = default;
 
   // data
-  int out_is, out_ie, out_js, out_je, out_ks, out_ke;  // OutputData array start/end index
-  OutputParameters output_params; // control data read from <output> block
-  OutputType *pnext_type;         // ptr to next node in singly linked list of OutputTypes
+  int out_is, out_ie, out_js, out_je, out_ks,
+      out_ke;                      // OutputData array start/end index
+  OutputParameters output_params;  // control data read from <output> block
+  OutputType
+      *pnext_type;  // ptr to next node in singly linked list of OutputTypes
 
   // functions
   void LoadOutputData(MeshBlock *pmb);
@@ -121,10 +143,11 @@ class OutputType {
   virtual void WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) = 0;
 
  protected:
-  int num_vars_;             // number of variables in output
+  int num_vars_;  // number of variables in output
   // nested doubly linked list of OutputData nodes (of the same OutputType):
-  OutputData *pfirst_data_;  // ptr to head OutputData node in doubly linked list
-  OutputData *plast_data_;   // ptr to tail OutputData node in doubly linked list
+  OutputData
+      *pfirst_data_;        // ptr to head OutputData node in doubly linked list
+  OutputData *plast_data_;  // ptr to tail OutputData node in doubly linked list
 };
 
 //----------------------------------------------------------------------------------------
@@ -143,7 +166,8 @@ class HistoryOutput : public OutputType {
 
 class FormattedTableOutput : public OutputType {
  public:
-  explicit FormattedTableOutput(OutputParameters oparams) : OutputType(oparams) {}
+  explicit FormattedTableOutput(OutputParameters oparams)
+      : OutputType(oparams) {}
   void WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) override;
 };
 
@@ -181,118 +205,135 @@ class ATHDF5Output : public OutputType {
 
  private:
   // Parameters
-  static const int max_name_length = 20;  // maximum length of names excluding \0
+  static const int max_name_length =
+      20;  // maximum length of names excluding \0
 
   // Metadata
-  std::string filename;                       // name of athdf file
-  float code_time;                            // time in code unit for XDMF
-  int num_blocks_global;                      // number of MeshBlocks in simulation
-  int nx1, nx2, nx3;                          // sizes of MeshBlocks
-  int num_datasets;                           // count of datasets to output
-  int *num_variables;                         // list of counts of variables per dataset
-  char (*dataset_names)[max_name_length+1];   // array of C-string names of datasets
-  char (*variable_names)[max_name_length+1];  // array of C-string names of variables
-  hid_t H5Type;                               // HDF5 type of data (float, double, etc.)
-  hid_t MeshType;                             // HDF5 type of mesh data
+  std::string filename;   // name of athdf file
+  float code_time;        // time in code unit for XDMF
+  int num_blocks_global;  // number of MeshBlocks in simulation
+  int nx1, nx2, nx3;      // sizes of MeshBlocks
+  int num_datasets;       // count of datasets to output
+  int *num_variables;     // list of counts of variables per dataset
+  char (*dataset_names)[max_name_length +
+                        1];  // array of C-string names of datasets
+  char (*variable_names)[max_name_length +
+                         1];  // array of C-string names of variables
+  hid_t H5Type;               // HDF5 type of data (float, double, etc.)
+  hid_t MeshType;             // HDF5 type of mesh data
 
-  // Set output type for mesh data: fp16 and unsigned integer outputs write coordinates
-  // and time at H5Real precision, since fp16 is too coarse and overflows above 65504
-using mesh_t = typename std::conditional<
+  // Set output type for mesh data: fp16 and unsigned integer outputs write
+  // coordinates and time at H5Real precision, since fp16 is too coarse and
+  // overflows above 65504
+  using mesh_t = typename std::conditional<
 #ifdef fp16_t
-  std::is_same<h5out_t, fp16_t>::value ||
+      std::is_same<h5out_t, fp16_t>::value ||
 #endif
-  std::is_unsigned<h5out_t>::value,
-  H5Real,
-  h5out_t
->::type;
+          std::is_unsigned<h5out_t>::value,
+      H5Real, h5out_t>::type;
 
   // Function to get the HDF5 type for a given data type
   inline hid_t get_hdf5_type();
   inline hid_t get_mesh_type();
 
   // Just type cast normalization for floating point types
-  template<typename T>
+  template <typename T>
   inline typename std::enable_if<
 #ifdef fp16_t
-    std::is_same<T, fp16_t>::value ||
+      std::is_same<T, fp16_t>::value ||
 #endif
-    std::is_same<T,  float>::value ||
-    std::is_same<T, double>::value ||
-    std::is_same<T, long double>::value
-  , T>::type
+          std::is_same<T, float>::value || std::is_same<T, double>::value ||
+          std::is_same<T, long double>::value,
+      T>::type
   normalize(const Real data) {
-      return static_cast<T>(data);
+    return static_cast<T>(data);
   }
 
   // Apply normalization for unsigned integer types
-  template<typename T>
-  inline typename std::enable_if<
-    std::is_same<T, std::uint8_t>::value ||
-    std::is_same<T, std::uint16_t>::value ||
-    std::is_same<T, std::uint32_t>::value ||
-    std::is_same<T, std::uint64_t>::value, T>::type
+  template <typename T>
+  inline typename std::enable_if<std::is_same<T, std::uint8_t>::value ||
+                                     std::is_same<T, std::uint16_t>::value ||
+                                     std::is_same<T, std::uint32_t>::value ||
+                                     std::is_same<T, std::uint64_t>::value,
+                                 T>::type
   normalize(const Real data) {
     const Real nmax = static_cast<Real>(std::numeric_limits<T>::max());
     Real out;
-    out = (data - output_params.vmin) * nmax / (output_params.vmax - output_params.vmin);
+    out = (data - output_params.vmin) * nmax /
+          (output_params.vmax - output_params.vmin);
     return static_cast<T>(std::max(std::min(out, nmax), 0.0));
   }
 
   // Dispatch function
-  inline h5out_t normalize(const Real data) {
-      return normalize<h5out_t>(data);
-  }
+  inline h5out_t normalize(const Real data) { return normalize<h5out_t>(data); }
 };
 
-// Instantiate the get_[hdf5, mesh]_type functions for all types used in outputs.cpp
+// Instantiate the get_[hdf5, mesh]_type functions for all types used in
+// outputs.cpp
 #ifdef FP16_HDF5_OUTPUT
-template<> inline hid_t ATHDF5Output<fp16_t>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<fp16_t>::get_hdf5_type() {
   return H5T_NATIVE_FLOAT16;
 }
-template<> inline hid_t ATHDF5Output<fp16_t>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<fp16_t>::get_mesh_type() {
   return H5T_NATIVE_REAL;
 }
 #endif
-template<> inline hid_t ATHDF5Output<float>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<float>::get_hdf5_type() {
   return H5T_NATIVE_FLOAT;
 }
-template<> inline hid_t ATHDF5Output<float>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<float>::get_mesh_type() {
   return H5T_NATIVE_FLOAT;
 }
-template<> inline hid_t ATHDF5Output<double>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<double>::get_hdf5_type() {
   return H5T_NATIVE_DOUBLE;
 }
-template<> inline hid_t ATHDF5Output<double>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<double>::get_mesh_type() {
   return H5T_NATIVE_DOUBLE;
 }
-template<> inline hid_t ATHDF5Output<long double>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<long double>::get_hdf5_type() {
   return H5T_NATIVE_LDOUBLE;
 }
-template<> inline hid_t ATHDF5Output<long double>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<long double>::get_mesh_type() {
   return H5T_NATIVE_LDOUBLE;
 }
-template<> inline hid_t ATHDF5Output<std::uint8_t>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint8_t>::get_hdf5_type() {
   return H5T_NATIVE_UINT8;
 }
-template<> inline hid_t ATHDF5Output<std::uint8_t>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint8_t>::get_mesh_type() {
   return H5T_NATIVE_REAL;
 }
-template<> inline hid_t ATHDF5Output<std::uint16_t>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint16_t>::get_hdf5_type() {
   return H5T_NATIVE_UINT16;
 }
-template<> inline hid_t ATHDF5Output<std::uint16_t>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint16_t>::get_mesh_type() {
   return H5T_NATIVE_REAL;
 }
-template<> inline hid_t ATHDF5Output<std::uint32_t>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint32_t>::get_hdf5_type() {
   return H5T_NATIVE_UINT32;
 }
-template<> inline hid_t ATHDF5Output<std::uint32_t>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint32_t>::get_mesh_type() {
   return H5T_NATIVE_REAL;
 }
-template<> inline hid_t ATHDF5Output<std::uint64_t>::get_hdf5_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint64_t>::get_hdf5_type() {
   return H5T_NATIVE_UINT64;
 }
-template<> inline hid_t ATHDF5Output<std::uint64_t>::get_mesh_type() {
+template <>
+inline hid_t ATHDF5Output<std::uint64_t>::get_mesh_type() {
   return H5T_NATIVE_REAL;
 }
 #endif
@@ -300,17 +341,19 @@ template<> inline hid_t ATHDF5Output<std::uint64_t>::get_mesh_type() {
 //----------------------------------------------------------------------------------------
 //! \class Outputs
 //! \brief root class for all Athena++ outputs. Provides a singly linked list of
-//! OutputTypes, with each node representing one mode/format of output to be made.
+//! OutputTypes, with each node representing one mode/format of output to be
+//! made.
 
 class Outputs {
  public:
   Outputs(Mesh *pm, ParameterInput *pin);
   ~Outputs();
 
-  void MakeOutputs(Mesh *pm, ParameterInput *pin, bool wtflag=false);
+  void MakeOutputs(Mesh *pm, ParameterInput *pin, bool wtflag = false);
 
  private:
-  OutputType *pfirst_type_; // ptr to head OutputType node in singly linked list
+  OutputType
+      *pfirst_type_;  // ptr to head OutputType node in singly linked list
   // (not storing a reference to the tail node)
 };
-#endif // OUTPUTS_OUTPUTS_HPP_
+#endif  // OUTPUTS_OUTPUTS_HPP_

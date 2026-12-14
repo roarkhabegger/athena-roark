@@ -3,8 +3,9 @@
 
 //========================================================================================
 // Athena++ astrophysical MHD code
-// Copyright(C) 2014 James M. Stone <jmstone@princeton.edu> and other code contributors
-// Licensed under the 3-clause BSD License, see LICENSE file for details
+// Copyright(C) 2014 James M. Stone <jmstone@princeton.edu> and other code
+// contributors Licensed under the 3-clause BSD License, see LICENSE file for
+// details
 //========================================================================================
 //! \file turbulence.hpp
 //  \brief defines Turbulence class
@@ -12,7 +13,7 @@
 // C headers
 
 // C++ headers
-#include <random>     // mt19937, normal_distribution, uniform_real_distribution
+#include <random>  // mt19937, normal_distribution, uniform_real_distribution
 
 // Athena++ headers
 #include "../athena.hpp"
@@ -29,7 +30,7 @@ class FFTDriver;
 //! \class TurbulenceDriver
 //  \brief Turbulence Driver
 
-class TurbulenceDriver : public FFTDriver{
+class TurbulenceDriver : public FFTDriver {
  public:
   TurbulenceDriver(Mesh *pm, ParameterInput *pin);
   ~TurbulenceDriver();
@@ -43,6 +44,7 @@ class TurbulenceDriver : public FFTDriver{
                std::complex<Real> **fv_co);
   std::int64_t GetKcomp(int idx, int disp, int Nx);
   Real tdrive, dtdrive;
+
  private:
   std::int64_t rseed;
   int nlow, nhigh;
@@ -56,4 +58,4 @@ class TurbulenceDriver : public FFTDriver{
   std::mt19937_64 rng_generator;
 };
 
-#endif // FFT_TURBULENCE_HPP_
+#endif  // FFT_TURBULENCE_HPP_
