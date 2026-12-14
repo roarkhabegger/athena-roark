@@ -48,8 +48,8 @@ chem_args = ['-chemistry=H2', '-chem_ode_solver=forward_euler']
 hydro_args = []
 crdiff_args = ['b', 'crdiff']
 cr_args = ['b', 'cr']
-realgrav_table_args = ['hdf5', '--nscalars=3']
-realgrav_shock_args = ['hdf5', '--nscalars=4']
+realgrav_table_args = ['hdf5', '-nscalars=3']
+realgrav_shock_args = ['hdf5', '-nscalars=4']
 
 
 # Prepare Athena++
@@ -72,13 +72,18 @@ def prepare(**kwargs):
             # in the set that shares ./configure.py flags (except --pgen)
             first = True
             for pgen in pgen_set:
+                target = None
+                if pgen_set in (realgrav_table_probs, realgrav_shock_probs):
+                    obj_dir = os.path.join(current_dir, 'obj')
+                    os.makedirs(obj_dir, exist_ok=True)
+                    target = os.path.join(obj_dir, pgen + '.o')
                 if first:
                     athena.configure(*args_lcl, prob=pgen, **kwargs)
-                    athena.make(clean_first=True, obj_only=False)
+                    athena.make(clean_first=True, obj_only=False, target=target)
                     first = False
                 else:
                     athena.configure(*args_lcl, prob=pgen, **kwargs)
-                    athena.make(clean_first=False, obj_only=True)
+                    athena.make(clean_first=False, obj_only=True, target=target)
 
 
 # Run Athena++

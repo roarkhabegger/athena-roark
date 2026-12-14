@@ -71,7 +71,7 @@ def cvode_path():
 
 
 # Function for compiling Athena++
-def make(clean_first=True, obj_only=False):
+def make(clean_first=True, obj_only=False, target=None):
     current_dir = os.getcwd()
     os.chdir(athena_rel_path)
     logger = logging.getLogger('athena.make')
@@ -81,7 +81,9 @@ def make(clean_first=True, obj_only=False):
         exe_dir = 'EXE_DIR:={0}/bin/'.format(current_dir)
         obj_dir = 'OBJ_DIR:={0}/obj/'.format(current_dir)
         clean_command = ['make', 'clean', exe_dir, obj_dir]
-        if obj_only:
+        if target is not None:
+            make_command = ['make', '-j8', target]
+        elif obj_only:
             # used in pgen_compile.py to save expensive linking time for Intel Compiler:
             make_command = ['make', '-j8', 'objs']
         else:
