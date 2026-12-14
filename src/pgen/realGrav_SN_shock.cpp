@@ -242,7 +242,6 @@ Real gravity_GALPOT(Real z) {
   // return gravity_SILCC(z);
 }
 Real potential_GALPOT(Real z) {
-  Real rh = rh;
   Real rho_0_cgs = rho_0 * (M_sun / std::pow(parsec, 3));
   Real z_peaks = z_peak * parsec * 1000;
   Real gravpin = -1 * A * std::tanh((z_peaks / l_scale) / B) -

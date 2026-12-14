@@ -44,7 +44,7 @@ def run(**kwargs):
     for wave_flag in range(7):
         wavespeed = calculate_wavespeed(rho, pgas, vx, vy, vz, bx, by, bz, gamma_adi,
                                         wave_flag)
-        time = 1.0/abs(wavespeed)
+        time = float(1.0/abs(wavespeed))
         for res in (16, 32):
             arguments = ['time/ncycle_out=100',
                          'time/tlim='+repr(time),

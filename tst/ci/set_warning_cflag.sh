@@ -8,6 +8,8 @@ set_warning_cflag () {
 		"-Werror"
 	        "-pedantic"
 	        "-pedantic-errors"
+	        "-DOMPI_SKIP_MPICXX"
+	        "-DMPICH_SKIP_MPICXX"
 	       )
     # Suppress or add warnings based on C++ compiler
     if [ "$1" == "g++" ] || [ "$1" == "gcc" ]; then

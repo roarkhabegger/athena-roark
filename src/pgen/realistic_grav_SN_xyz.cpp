@@ -145,9 +145,9 @@ Real gravity_TIGRESS(Real z) {
   Real g0 = 2 * PI * G;
   // Not sure about if scaling stuff is correct
   Real zstar = B * parsec;
-  Real rho_tigress = rho_tigress * (M_sun / std::pow(parsec, 3));
+  Real full_rho = rho_tigress * (M_sun / std::pow(parsec, 3));
   return -1 * g0 *
-         (((2 * z * l_scale * rho_tigress) /
+         (((2 * z * l_scale * full_rho) /
            (1 + std::pow((z * l_scale / R * l_scale), 2))) +
           ((A * (M_sun / std::pow(parsec, 2)) * z * l_scale) /
            (zstar * (std::pow((1 + std::pow((z * l_scale / zstar), 2)), 0.5))))) /
@@ -159,8 +159,8 @@ Real potential_TIGRESS(Real z) {
       2 * PI * G * A * (M_sun / std::pow(parsec, 2)) / (l_scale / std::pow(t_scale, 2));
   Real zstar = B * parsec;
   Real R = E * 1000 * parsec;
-  Real rho_tigress = rho_tigress * (M_sun / std::pow(parsec, 3));
-  Real rhodm = 2 * PI * G * rho_tigress;
+  Real full_rho = rho_tigress * (M_sun / std::pow(parsec, 3));
+  Real rhodm = 2 * PI * G * full_rho;
   return g0 * (zstar / l_scale) *
              (std::pow((1 + std::pow((z * l_scale / zstar), 2)), 0.5) - 1) +
          rhodm * (std::pow(R * l_scale, 2)) *
@@ -192,8 +192,6 @@ Real gravity_GALPOT(Real z) {
   // return gravity_SILCC(z);
 }
 Real potential_GALPOT(Real z) {
-  Real rh = rh;
-  Real rho_0 = rho_0 * (M_sun / std::pow(parsec, 3));
   Real z_peaks = z_peak * parsec * 1000;
   Real gravpin = -1 * A * std::tanh((z_peaks / l_scale) / B) -
                  C * std::tanh((z_peaks / l_scale) / D);
@@ -339,7 +337,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "B Scale    = " << B_scale << std::endl;
     std::cout << "multilevel = " << multilevel << std::endl;
     unsigned seed1 =
-        std::chrono::system_clock::now().time_since_epoch().count();
+        static_cast<unsigned>(
+            std::chrono::system_clock::now().time_since_epoch().count());
     if (seed_inj != 0) seed1 = seed_inj;
     gen.seed(seed1);
   }
