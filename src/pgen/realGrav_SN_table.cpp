@@ -399,8 +399,7 @@ Real Heating(Real z) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  int rank = Globals::my_rank;
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
     std::cout << "v Scale    = " << v_scale << std::endl;

@@ -267,7 +267,7 @@ Real Ec_source(MeshBlock *pmb, int iout) {
 #pragma omp simd
       for (int i = pmb->is; i <= pmb->ie; ++i) {
         Real dens = cons(IDN, k, j, i);
-        Real v_1, v_2, v_3 = 0.0;
+        Real v_1 = 0.0, v_2 = 0.0, v_3 = 0.0;
         if (iout == 2) {
           v_1 = cons(IM1, k, j, i) / dens;
           v_2 = cons(IM2, k, j, i) / dens;
@@ -420,8 +420,7 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);  // Just for print statements
+  int rank = Globals::my_rank;
 
   // Real dx =  (pin->GetReal("mesh","x1max") -  pin->GetReal("mesh","x1min") );
   // Real dy =  (pin->GetReal("mesh","x2max") -  pin->GetReal("mesh","x2min") );
@@ -561,8 +560,10 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "N_expected=" << Ntriples << " vs Ncount" << my_count
               << std::endl;
   }
+#ifdef MPI_PARALLEL
   MPI_Bcast(ruser_mesh_data[0].data(), 9 * Ntriples, MPI_ATHENA_REAL, 0,
             MPI_COMM_WORLD);
+#endif
 
   return;
 }
@@ -617,9 +618,14 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   if (heating_flag > 0) {
     double global_totdE;
     double global_totV;
+#ifdef MPI_PARALLEL
     MPI_Allreduce(&totdE, &global_totdE, 1, MPI_DOUBLE, MPI_SUM,
                   MPI_COMM_WORLD);
     MPI_Allreduce(&totV, &global_totV, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+#else
+    global_totdE = totdE;
+    global_totV = totV;
+#endif
 
     Real turbdE = 0.0;
     if (pmb->pmy_mesh->turb_flag == 3) {

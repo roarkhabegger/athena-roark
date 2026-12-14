@@ -149,8 +149,7 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  int rank = Globals::my_rank;
   seed_inj = pin->GetOrAddInteger("problem", "seed_inj", 0);
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
@@ -158,8 +157,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "e Scale    = " << e_scale << std::endl;
     std::cout << "B Scale    = " << B_scale << std::endl;
     std::cout << "multilevel = " << multilevel << std::endl;
-    unsigned seed1 =
-        std::chrono::system_clock::now().time_since_epoch().count();
+    unsigned seed1 = static_cast<unsigned>(
+        std::chrono::system_clock::now().time_since_epoch().count());
     if (seed_inj != 0) seed1 = seed_inj;
     gen.seed(seed1);
   }
@@ -245,8 +244,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::uniform_real_distribution<double> distPhase(-1 * M_PI, M_PI);
     std::uniform_real_distribution<double> distAmp(-1, 1);
 
-    unsigned seed1 =
-        std::chrono::system_clock::now().time_since_epoch().count();
+    unsigned seed1 = static_cast<unsigned>(
+        std::chrono::system_clock::now().time_since_epoch().count());
     std::default_random_engine gen(seed1);
     if (rank == 0) {
       for (int m = 1; m <= 5; m++) {
@@ -255,17 +254,18 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
         amplitudes[m - 1] = distAmp(gen);
       }
     }
+#ifdef MPI_PARALLEL
     MPI_Bcast(&phasesX[0], 5, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     MPI_Bcast(&phasesY[0], 5, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     MPI_Bcast(&amplitudes[0], 5, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
   }
 
   return;
 }
 
 void MeshBlock::ProblemGenerator(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  int rank = Globals::my_rank;
   if (rank == 0) {
     std::ofstream myfile;
     myfile.open("injections.csv", std::ios::out | std::ios::app);
@@ -422,8 +422,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
 
 //----------------------------------------------------------------------------------------
 void Mesh::UserWorkAfterLoop(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  int rank = Globals::my_rank;
   if (rank == 0) {
     std::cout << "Total Number of Injections = " << TotalInjs << std::endl;
   }
@@ -433,9 +432,8 @@ void Mesh::UserWorkAfterLoop(ParameterInput *pin) {
 void Mesh::UserWorkInLoop(void) {
   Real maxL = std::fmax(injL, injL_CR);
   if (uniformInj != 1) {
-    int size, rank;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    int size = Globals::nranks;
+    int rank = Globals::my_rank;
     X1Inj.clear();
     X2Inj.clear();
     X3Inj.clear();
@@ -504,10 +502,9 @@ void Mesh::UserWorkInLoop(void) {
         // *std::max_element(vecX3.begin() , vecX3.end())<<std::endl;
         int global_nelements = 0;
         // std::cout << nelements << std::endl;
-        // MPI_Reduce(&nelements, &global_nelements, 1, MPI_INT, MPI_SUM,
-        // 0,MPI_COMM_WORLD);
         std::vector<int> nLst(size);
         std::vector<int> displacements(size);
+#ifdef MPI_PARALLEL
         if (rank == 0) {
           MPI_Gather(&nelements, 1, MPI_INT, nLst.data(), 1, MPI_INT, 0,
                      MPI_COMM_WORLD);
@@ -516,6 +513,10 @@ void Mesh::UserWorkInLoop(void) {
           MPI_Gather(&nelements, 1, MPI_INT, NULL, 0, MPI_INT, 0,
                      MPI_COMM_WORLD);
         }
+#else
+        global_nelements = nelements;
+        nLst[0] = nelements;
+#endif
 
         std::vector<double> allD = {};
         std::vector<double> allX1 = {};
@@ -547,6 +548,7 @@ void Mesh::UserWorkInLoop(void) {
           // " vs " << displacements[size-1]+ nLst[size-1] << std::endl;
         }
         // std::cout << "Start Gather" <<std::endl;
+#ifdef MPI_PARALLEL
         MPI_Gatherv(vecD.data(), nelements, MPI_DOUBLE, allD.data(),
                     nLst.data(), displacements.data(), MPI_DOUBLE, 0,
                     MPI_COMM_WORLD);
@@ -559,6 +561,12 @@ void Mesh::UserWorkInLoop(void) {
         MPI_Gatherv(vecX3.data(), nelements, MPI_DOUBLE, allX3.data(),
                     nLst.data(), displacements.data(), MPI_DOUBLE, 0,
                     MPI_COMM_WORLD);
+#else
+        allD = vecD;
+        allX1 = vecX1;
+        allX2 = vecX2;
+        allX3 = vecX3;
+#endif
         // std::cout << "End Gather" <<std::endl;
         //           } else {
         //             MPI_Gatherv(vecD.data(), nelements, MPI_FLOAT, NULL,
@@ -604,7 +612,9 @@ void Mesh::UserWorkInLoop(void) {
     }
 
     // MPI_Bcast(&lastInjT,1,MPI_DOUBLE,0,MPI_COMM_WORLD);
+#ifdef MPI_PARALLEL
     MPI_Bcast(&NInjs, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
 
     if ((NInjs > 0) && (rank != 0)) {
       X1Inj.insert(X1Inj.end(), NInjs, FLT_MAX);
@@ -612,9 +622,11 @@ void Mesh::UserWorkInLoop(void) {
       X3Inj.insert(X3Inj.end(), NInjs, FLT_MAX);
     }
 
+#ifdef MPI_PARALLEL
     MPI_Bcast(X1Inj.data(), NInjs, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     MPI_Bcast(X2Inj.data(), NInjs, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     MPI_Bcast(X3Inj.data(), NInjs, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
     TotalInjs += NInjs;
   }
 }

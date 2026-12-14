@@ -431,8 +431,7 @@ Real Heating(Real z) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  int rank = Globals::my_rank;
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
     std::cout << "v Scale    = " << v_scale << std::endl;
@@ -600,7 +599,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   injection_file.close();
 
   Tbins = pin->GetOrAddInteger("problem", "Tbins", 600);
-  const char cooling_file =
+  const std::string cooling_file =
       pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
   int start_file[2] = {0, 20};
   int count_fileY[2] = {Tbins + 1, 1};

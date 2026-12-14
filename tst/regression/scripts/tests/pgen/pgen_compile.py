@@ -28,12 +28,17 @@ mhd_probs = set(['hb3', 'hgb', 'jgg', 'cpaw', 'field_loop',
                  'orszag_tang', 'rotor', 'resist', 'magnoh'])
 grav_mg_probs = set(['binary_gravity', 'collapse'])
 crdiff_probs = set(['cr_diffusion_mg'])
+cr_probs = set([pgen for pgen in pgen_choices if pgen.startswith('cr_')]) \
+    - crdiff_probs
+realgrav_table_probs = set(['realGrav_SN_table'])
+realgrav_shock_probs = set(['realGrav_SN_shock'])
 # Chemistry problems
 chem_probs = set([pgen for pgen in pgen_choices if pgen[0:5] == 'chem_'])
 # Newtonian Hydro-only or MHD-optional problems are all leftover pgen/ files
 # --rsolver=hllc by default
 hydro_probs = pgen_choices - gr_probs - mhd_probs - grav_mg_probs \
-            - chem_probs - crdiff_probs
+            - chem_probs - crdiff_probs - cr_probs - realgrav_table_probs \
+            - realgrav_shock_probs
 # Curvilinear problems
 # Define configure flags for each set:
 gr_args = ['g', 't', '-coord=minkowski']
@@ -42,6 +47,9 @@ grav_mg_args = ['-grav=mg']
 chem_args = ['-chemistry=H2', '-chem_ode_solver=forward_euler']
 hydro_args = []
 crdiff_args = ['b', 'crdiff']
+cr_args = ['b', 'cr']
+realgrav_table_args = ['hdf5', '--nscalars=3']
+realgrav_shock_args = ['hdf5', '--nscalars=4']
 
 
 # Prepare Athena++
@@ -50,9 +58,13 @@ def prepare(**kwargs):
     # Check that code compiles all pgen files in single or double precision
     for single_precision in [True, False]:
         for pgen_set, args in zip([gr_probs, mhd_probs, grav_mg_probs,
-                                   chem_probs, crdiff_probs, hydro_probs],
+                                   chem_probs, crdiff_probs, cr_probs,
+                                   realgrav_table_probs,
+                                   realgrav_shock_probs, hydro_probs],
                                   [gr_args, mhd_args, grav_mg_args,
-                                   chem_args, crdiff_args, hydro_args]):
+                                   chem_args, crdiff_args, cr_args,
+                                   realgrav_table_args,
+                                   realgrav_shock_args, hydro_args]):
             args_lcl = list(args)
             if single_precision:
                 args_lcl.extend(['float'])

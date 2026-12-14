@@ -157,8 +157,7 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);  // Just for print statements
+  int rank = Globals::my_rank;
 
   // Real dx =  (pin->GetReal("mesh","x1max") -  pin->GetReal("mesh","x1min") );
   // Real dy =  (pin->GetReal("mesh","x2max") -  pin->GetReal("mesh","x2min") );
