@@ -828,7 +828,8 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   Real gm1 = pmb->peos->GetGamma() - 1;
   Real source_start = 0.0;
   Real source_end = 0.0;
-  const Real time_tolerance = 1.0e-12 * std::max(1.0, std::abs(pm->dt));
+  const Real time_tolerance =
+      1.0e-12 * std::max(Real(1.0), std::abs(pm->dt));
   const bool rk2_final_stage =
       std::abs(time - (pm->time + pm->dt)) <= time_tolerance &&
       std::abs(dt - 0.5 * pm->dt) <= time_tolerance;
@@ -961,7 +962,8 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             if (NSCALARS > 0) {
               cons_scalar(0, k, j, i) +=
                   (T_new - T) * d / (gm1);  // thermal: rho*e follows
-              cons_scalar(2, k, j, i) += std::max((T - T_new), 0.0) * d / (gm1);
+              cons_scalar(2, k, j, i) +=
+                  std::max((T - T_new), Real(0.0)) * d / (gm1);
             }
           }
         }
