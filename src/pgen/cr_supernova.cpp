@@ -309,9 +309,6 @@ void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);  // Just for print statements
-
   // Real dx =  (pin->GetReal("mesh","x1max") -  pin->GetReal("mesh","x1min") );
   // Real dy =  (pin->GetReal("mesh","x2max") -  pin->GetReal("mesh","x2min") );
   // Real dz =  (pin->GetReal("mesh","x3max") -  pin->GetReal("mesh","x3min") );
@@ -333,7 +330,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     dT_f_i = pin->GetOrAddReal("cr", "dT_f_i", 1000) / T_scale;
     crLoss = pin->GetOrAddReal("problem", "crLoss", 0.0);
 
-    if (rank == 0) {
+    if (Globals::my_rank == 0) {
       std::cout << "Vmax = " << vmax / (c / (v_scale)) << " c" << std::endl;
       std::cout << "sigmaParl = " << sigmaParl << std::endl;
       std::cout << "sigmaPerp = " << sigmaPerp << std::endl;
@@ -454,9 +451,6 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   Real T2 = invTEF(TEF(T0) + dt * t0);
   // Real const_heating = -n0*(T2-T0)/gm1;
 
-  double totdE = 0.0;
-  double totV = 0.0;
-
   for (int k = pmb->ks; k <= pmb->ke; ++k) {
     for (int j = pmb->js; j <= pmb->je; ++j) {
 #pragma omp simd
@@ -477,8 +471,6 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             double time0 = t_scale * gm1 * d * n_scale * LN / (k_B * Tmax);
             double newT = invTEF(TEF(T) + dt * time0);
             double dE = d * (newT - T) / gm1;
-            totdE += -1 * dE * pmb->pcoord->GetCellVolume(k, j, i);
-            totV += d * pmb->pcoord->GetCellVolume(k, j, i);
             cons(IEN, k, j, i) += dE;
           }
         }
