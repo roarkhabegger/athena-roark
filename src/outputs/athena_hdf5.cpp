@@ -526,17 +526,22 @@ void ATHDF5Output::WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) {
   H5Aclose(attribute);
   code_time = static_cast<H5Real>(time); // output time for xdmf
 
-  // Write coordinate system
-  if (std::strlen(COORDINATE_SYSTEM) > max_name_length) {
-    std::stringstream msg;
-    msg << "### FATAL ERROR in athdf5 initialization\n"
-        << "Coordinate name too long\n";
-    ATHENA_ERROR(msg);
-  }
-  attribute = H5Acreate2(file, "Coordinates", string_type, dataspace_scalar,
-                         H5P_DEFAULT, H5P_DEFAULT);
-  H5Awrite(attribute, string_type, COORDINATE_SYSTEM);
-  H5Aclose(attribute);
+  // Write coordinate system if requested
+  if (output_params.include_mesh_data) {
+    if (std::strlen(COORDINATE_SYSTEM) > max_name_length) {
+      std::stringstream msg;
+      msg << "### FATAL ERROR in athdf5 initialization\n"
+          << "Coordinate name too long\n";
+      ATHENA_ERROR(msg);
+    }
+    // H5Awrite reads max_name_length+1 bytes (the size of string_type) from the buffer,
+    // so the name is copied into a zero-padded buffer of that size.
+    char coordinate_name[max_name_length+1] = {};
+    std::strncpy(coordinate_name, COORDINATE_SYSTEM, max_name_length);
+    attribute = H5Acreate2(file, "Coordinates", string_type, dataspace_scalar,
+                          H5P_DEFAULT, H5P_DEFAULT);
+    H5Awrite(attribute, string_type, coordinate_name);
+    H5Aclose(attribute);
 
   // Write extent of grid in x1-direction
   double coord_range[3];
@@ -959,5 +964,17 @@ void ATHDF5Output::MakeXDMF() {
   xdmf.close();
   return;
 }
+
+// Explicit template instantiations for all types used in outputs.cpp
+#ifdef FP16_HDF5_OUTPUT
+template class ATHDF5Output<fp16_t>;
+#endif
+template class ATHDF5Output<float>;
+template class ATHDF5Output<double>;
+template class ATHDF5Output<long double>;
+template class ATHDF5Output<std::uint8_t>;
+template class ATHDF5Output<std::uint16_t>;
+template class ATHDF5Output<std::uint32_t>;
+template class ATHDF5Output<std::uint64_t>;
 
 #endif  // HDF5OUTPUT
