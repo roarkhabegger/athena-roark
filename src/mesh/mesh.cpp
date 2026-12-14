@@ -1696,7 +1696,7 @@ void Mesh::Initialize(int res_flag, ParameterInput *pin) {
       // The problem generator sets midpoint values, which this converts to cell averages.
       // A restart file already stores cell averages, so the conversion is done only when
       // the problem generator has been called (res_flag == 0).
-      bool correct_ic = (res_flag == 0) && my_blocks(0)->precon->correct_ic_;
+      bool correct_ic = (res_flag == 0) && my_blocks(0)->precon->correct_ic;
       if (correct_ic)
         CorrectMidpointInitialCondition();
 

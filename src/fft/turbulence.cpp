@@ -41,13 +41,13 @@
 
 TurbulenceDriver::TurbulenceDriver(Mesh *pm, ParameterInput *pin) :
     FFTDriver(pm, pin),
+    tdrive(pm->time),
+    // driving interval must be set manually:
+    dtdrive(pm->turb_flag == 2 ? pin->GetReal("turbulence", "dtdrive") : 0.0),
     rseed(pin->GetOrAddInteger("turbulence", "rseed", -1)), // seed for RNG
     // cut-off wavenumbers, low and high:
     nlow(pin->GetOrAddInteger("turbulence", "nlow", 0)),
     nhigh(pin->GetOrAddInteger("turbulence", "nhigh", pm->mesh_size.nx1/2)),
-    tdrive(pm->time),
-    // driving interval must be set manually:
-    dtdrive(pm->turb_flag == 2 ? pin->GetReal("turbulence", "dtdrive") : 0.0),
     // correlation time scales for OU smoothing:
     tcorr(pm->turb_flag > 1 ? pin->GetReal("turbulence", "tcorr") : 0.0),
     f_shear(pin->GetOrAddReal("turbulence", "f_shear", -1)), // ratio of shear component

@@ -23,7 +23,8 @@
 
 #ifdef HDF5OUTPUT
 #include <hdf5.h>
-#endif
+#if H5_DOUBLE_PRECISION_ENABLED
+using H5Real = double;
 #define H5T_NATIVE_REAL H5T_NATIVE_DOUBLE
 #else
 using H5Real = float;
@@ -56,6 +57,7 @@ struct OutputParameters {
   std::string file_type;
   std::string data_format;
   Real next_time, dt;
+  Real vmin, vmax;
   int dcycle;
   int file_number;
   bool output_slicex1, output_slicex2, output_slicex3;
@@ -70,6 +72,8 @@ struct OutputParameters {
       : block_number(0),
         next_time(0.0),
         dt(0.0),
+        vmin(0.0),
+        vmax(0.0),
         file_number(0),
         output_slicex1(false),
         output_slicex2(false),
