@@ -335,6 +335,20 @@ Real Yinv(Real y) {
 }
 
 
+Real MagneticSupportFraction(Real x1) {
+  if (MAGNETIC_FIELDS_ENABLED) {
+    const Real phase = 2.0 * PI * x1 / lambdaB;
+    return invbeta * SQR(std::sin(phase));
+  }
+  return 0.0;
+}
+
+Real HSEDensity(Real x1, Real z) {
+  const Real support = 1.0 + MagneticSupportFraction(x1);
+  return dens0 * std::exp(-(potential(z) - potential(0)) * dens0
+                          / (pres0 * support));
+}
+
 Real Heating(Real z){
   Real pos = HeatingRate * std::exp(-1* (potential(z) - potential(0)) * dens0/(pres0 * (1 + invbeta))) ;
   return std::max(pos, HeatingMin);
@@ -654,16 +668,14 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
 
   Real gm1 = myGamma - 1;
 
-  
   // Initialize hydro variable
   for(int k=ks; k<=ke; ++k) {
     for (int j=js; j<=je; ++j) {
       for (int i=is; i<=ie; ++i) {
         Real x3 = pcoord->x3v(k);
         Real x1 = pcoord->x1v(i);
-
         Real T0 = pres0/dens0;
-        Real dens = dens0 * std::exp( -1* (potential(x3) - potential(0)) * dens0/(pres0 * (1 + invbeta)));
+        Real dens = HSEDensity(x1, x3);
         Real pres = dens * T0 ;
 
         phydro->u(IDN, k, j, i) = dens;
@@ -711,7 +723,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
             Real x1 = pcoord->x1v(i);
             Real x3 = pcoord->x3v(k);
             Real T0 = pres0/dens0;
-            Real dens = dens0 * std::exp( -1* (potential(x3) - potential(0)) * dens0/(pres0 * (1 + invbeta)));
+            Real dens = HSEDensity(x1, x3);
             Real pres = dens * T0 ;
 
             Real b0 = sqrt(2*pres*invbeta);
@@ -844,7 +856,10 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         // if (d> dfloor)  {
           Real T = p_best/d;
           if (T <= Tfloor) {
-            // Cooling is disabled below the floor; do not artificially heat the cell.
+            // Below the floor, disable cooling but continue heating.
+            Real T_new = T + Heating(x3)*gm1*dt;
+            cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
+            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);
           } else if (T >= Tceil) {
             // Apply ceiling cooling
             // cons(IEN,k,j,i) -= d*d*dt*lambda(T);
@@ -977,7 +992,7 @@ Real MyTimeStep(MeshBlock *pmb)
     const Real dx = pmb->pcoord->dx1v(pmb->is);
     inj_dt = pm->cfl_number * dx / signal_speed;
   } 
-  return std::min(max_dt, inj_dt);
+  // return std::min(max_dt, inj_dt);
 //   Real cool_dt = FLT_MAX;
 //   Real adiabatic_dt = FLT_MAX;
 //   for (int k=pmb->ks; k<=pmb->ke; ++k) {
@@ -993,27 +1008,29 @@ Real MyTimeStep(MeshBlock *pmb)
 //         if ((d> dfloor) && (p> pfloor) ) {
 //         // if (d> dfloor)  {
 //           Real T = p/d;
-//           Real Etherm = p/(gm1);
-//           if ((T >Tfloor) && (T < Tceil)) {
-//             Real func = std::abs(d*(Heating(x3) - d * lambda(T)));
-//             Real dt_cool = Etherm/func;
-//             cool_dt = std::min(cool_dt, pm->cfl_number * dt_cool);
-
-          
-//             Real c_s = std::sqrt((gm1+1) * p / d);
-//             Real dt_ad = dx / (c_s + v);
-//             adiabatic_dt = std::min(adiabatic_dt, pm->cfl_number * dt_ad);
+//           if ((T > Tfloor) && (T < Tceil) && (pm->dt > 0.0)) {
+//             Real tcool = std::pow(d*gm1*LN/Tmax, -1.0);
+//             Real T_townsend = Yinv(Y(T) + pm->dt/tcool);
+//             Real T_pred = T_townsend + gm1*Heating(x3)*pm->dt;
+//             Real cooling_rate = d*std::abs(T_pred - T)/(gm1*pm->dt);
+//             Real signal_speed = std::sqrt((gm1+1)*p/d) + v;
+//             if ((cooling_rate > 0.0) && (signal_speed > 0.0)) {
+//               Real dt_cool = (p/gm1)/cooling_rate;
+//               Real dt_ad = dx/signal_speed;
+//               // Very fast cooling is handled by the Townsend update. Cooling
+//               // restricts dt only when its timescale is comparable to or
+//               // slower than the local fluid timescale.
+//               if ((dt_cool/dt_ad >= max_CoolAdRatio) && (dt_cool/dt_ad < 1.0)) {
+//                 cool_dt = std::min(cool_dt, pm->cfl_number*dt_cool);
+//               }
+//             }
 //           }
 //         }
 //       }
 //     }
 //   }
-  // Real ratio = cool_dt / adiabatic_dt;
-  // if (ratio < max_CoolAdRatio){
-  //   return std::min(max_dt, inj_dt);
-  // } else {
-  //   return std::min(max_dt, std::min(inj_dt, cool_dt));
-  // }
+  // return std::min(max_dt, std::min(inj_dt, cool_dt));
+  return std::min(max_dt, inj_dt);
   
 
 }
