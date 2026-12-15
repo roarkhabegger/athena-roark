@@ -37,6 +37,7 @@ class Reconstruction {
 
   // related fourth-order solver switches
   const bool correct_ic, correct_err; // used in Mesh::Initialize() and ProblemGenerator()
+  const bool correct_err_;
 
   // x1-sliced arrays of interpolation coefficients and limiter parameters:
   AthenaArray<Real> c1i, c2i, c3i, c4i, c5i, c6i;  // coefficients for PPM in x1
