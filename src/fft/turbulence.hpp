@@ -43,6 +43,7 @@ class TurbulenceDriver : public FFTDriver{
                std::complex<Real> **fv_co);
   std::int64_t GetKcomp(int idx, int disp, int Nx);
   Real tdrive, dtdrive;
+
  private:
   std::int64_t rseed;
   int nlow, nhigh;

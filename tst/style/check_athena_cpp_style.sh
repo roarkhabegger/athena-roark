@@ -95,9 +95,12 @@ echo "End of std::sqrt(), std::cbrt(), \t test"
 # Search src/ C++ source code for trailing whitespace errors
 # (Google C++ Style Linter does not check for this, but flake8 via pycodestyle warning W291 will check *.py)
 echo "Checking for trailing whitespace in src/"
-find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp*" \) -not -path "*/fft/plimpton/*" -print |
-    awk 'NR == FNR {excluded["../../src/pgen/" $0 ".cpp"] = 1; next} !($0 in excluded)' ../fork_pgens.txt - |
-    xargs grep -n -E " +$"
+source_files=()
+while IFS= read -r file; do source_files+=("$file"); done < <(
+    find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp*" \) -not -path "*/fft/plimpton/*" -print |
+        awk 'NR == FNR {excluded["../../src/pgen/" $0 ".cpp"] = 1; next} !($0 in excluded)' ../fork_pgens.txt -
+)
+grep -n -E " +$" "${source_files[@]}"
 if [ $? -ne 1 ]; then echo "ERROR: Found C++ file(s) in src/ with trailing whitespace"; if [ $exit_on_error -eq 1 ]; then exit 1; fi; fi
 echo "End of trailing whitespace test"
 
