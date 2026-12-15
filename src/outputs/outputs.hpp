@@ -11,15 +11,23 @@
 // C headers
 
 // C++ headers
+#include <algorithm>  // std::max, std::min
 #include <cstdio>  // std::size_t
+#include <limits>
 #include <string>
+#include <type_traits>
 
 // Athena++ headers
 #include "../athena.hpp"
 #include "io_wrapper.hpp"
 
 #ifdef HDF5OUTPUT
+#include <H5Tpublic.h>
 #include <hdf5.h>
+#if H5_DOUBLE_PRECISION_ENABLED
+using H5Real = double;
+#if SINGLE_PRECISION_ENABLED
+#error "Cannot create HDF5 output at higher precision than internal representation"
 #endif
 #define H5T_NATIVE_REAL H5T_NATIVE_DOUBLE
 #else
@@ -57,14 +65,18 @@ struct OutputParameters {
   bool output_sumx1, output_sumx2, output_sumx3;
   bool include_ghost_zones, cartesian_vector;
   bool orbital_system_output;
+  bool include_mesh_data; // whether to include mesh data in HDF5 output
   int islice, jslice, kslice;
+  Real vmin, vmax; // used for casting to integer for HDF5 output
   Real x1_slice, x2_slice, x3_slice;
   // TODO(felker): some of the parameters in this class are not initialized in constructor
   OutputParameters() : block_number(0), next_time(0.0), dt(0.0), file_number(0),
                        output_slicex1(false),output_slicex2(false),output_slicex3(false),
                        output_sumx1(false), output_sumx2(false), output_sumx3(false),
                        include_ghost_zones(false), cartesian_vector(false),
-                       islice(0), jslice(0), kslice(0) {}
+                       islice(0), jslice(0), kslice(0),
+                       vmin(std::numeric_limits<Real>::quiet_NaN()),
+                       vmax(std::numeric_limits<Real>::quiet_NaN()) {}
 };
 
 //----------------------------------------------------------------------------------------
@@ -172,10 +184,13 @@ class RestartOutput : public OutputType {
 //! \class ATHDF5Output
 //! \brief derived OutputType class for Athena HDF5 files
 
+template <typename h5out_t>
 class ATHDF5Output : public OutputType {
  public:
   // Function declarations
-  explicit ATHDF5Output(OutputParameters oparams) : OutputType(oparams) {}
+  explicit ATHDF5Output(OutputParameters oparams) :
+           OutputType(oparams), H5Type(get_hdf5_type()),
+           MeshType(get_mesh_type()) {}
   void WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) override;
   void MakeXDMF();
 
@@ -313,4 +328,5 @@ class Outputs {
   OutputType *pfirst_type_; // ptr to head OutputType node in singly linked list
   // (not storing a reference to the tail node)
 };
+
 #endif // OUTPUTS_OUTPUTS_HPP_

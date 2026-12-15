@@ -104,6 +104,11 @@
 #include "../scalars/scalars.hpp"
 #include "outputs.hpp"
 
+#ifdef HDF5OUTPUT
+// External library headers
+#include <hdf5.h>  // H5[F|P|S|T]_*, H5[A|D|F|P|S|T]*(), hid_t
+#endif
+
 //----------------------------------------------------------------------------------------
 //! OutputType constructor
 
@@ -308,15 +313,17 @@ Outputs::Outputs(Mesh *pm, ParameterInput *pin) {
         if (op.file_type.compare("hst") != 0 && op.file_type.compare("rst") != 0) {
           op.variable = pin->GetString(op.block_name, "variable");
         }
-        op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
-        op.data_format.insert(0, " "); // prepend with blank to separate columns
 
         // Construct new OutputType according to file format
         // NEW_OUTPUT_TYPES: Add block to construct new types here
         if (op.file_type.compare("hst") == 0) {
+          op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
+          op.data_format.insert(0, " "); // prepend with blank to separate columns
           pnew_type = new HistoryOutput(op);
           num_hst_outputs++;
         } else if (op.file_type.compare("tab") == 0) {
+          op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
+          op.data_format.insert(0, " "); // prepend with blank to separate columns
           pnew_type = new FormattedTableOutput(op);
         } else if (op.file_type.compare("vtk") == 0) {
           pnew_type = new VTKOutput(op);
