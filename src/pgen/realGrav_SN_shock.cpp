@@ -45,7 +45,7 @@
 
 
 #if NSCALARS != 4
-#error "realGrav_SN_shock requires exactly NSCALARS=3 (0: rho*e, 1: metallicity, 2: cooling diagnostic)"
+#error "realGrav_SN_shock requires exactly NSCALARS=4 (0: rho*e, 1: metallicity, 2: cooling diagnostic, 3: AMR labels)"
 #endif
 
 
@@ -78,12 +78,15 @@ double injL;
 Real inj_moment_correction;
 Real max_dt;
 Real de_threshold;
-Real eps_floor;
-Real comp_tol;
-Real rank_tol;
 
-Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2);
+void WhereTo(const Real n[3], int up[3]);
 int ShockRefinementCondition(MeshBlock *pmb);
+
+// Real eps_floor;
+// Real comp_tol;
+// Real rank_tol;
+
+// Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2);
 
 // All in cgs units
 const Real k_B = 1.380649e-16;
@@ -377,7 +380,7 @@ int ShockRefinementCondition(MeshBlock *pmb) {
     for (int k = pmb->ks; k <= pmb->ke; ++k) {
       for (int j = pmb->js; j <= pmb->je; ++j) {
         for (int i = pmb->is; i <= pmb->ie; ++i) {
-          if (pmb->pscalars->s(2,k,j,i) > 0.9) return 1;
+          if (pmb->pscalars->s(3,k,j,i) > 0.9) return 1;
         }
       }
     }
@@ -876,8 +879,15 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         // Roark's Bad Old Way
         // Real heat_diss = 0.0;
         // if (NSCALARS > 0) {
-        //   cons_scalar(2,k,j,i) = 0.0;
         //   cons_scalar(3,k,j,i) = 0.0;
+        //   const Real gradZx = std::abs(prim_scalar(1,k,j,i+1) - prim_scalar(1,k,j,i-1))/(2.0*dx1);
+        //   const Real gradZy = std::abs(prim_scalar(1,k,j+1,i) - prim_scalar(1,k,j-1,i))/(2.0*dx2);
+        //   const Real gradZz = std::abs(prim_scalar(1,k+1,j,i) - prim_scalar(1,k-1,j,i))/(2.0*dx3);
+        //   const Real gradZ = gradZx + gradZy + gradZz;
+        //   const Real minGradZ = 0.1*(Zsn-Z0)/dx1;
+        //   if (gradZ > minGradZ){
+        //     cons_scalar(3,k,j,i) = 1.0;
+        //   }
         //   // Calculate the Cartesian velocity-gradient tensor at the central cell.
         //   const Real dvx_dx = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1)) / (2.0*dx1);
         //   const Real dvx_dy = (prim(IVX,k,j+1,i) - prim(IVX,k,j-1,i)) / (2.0*dx2);
@@ -890,6 +900,8 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         //   const Real dvz_dz = (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i)) / (2.0*dx3);
 
         //   const Real div_v = dvx_dx + dvy_dy + dvz_dz;
+        //   cons_scalar(0,k,j,i) -= dt*p_best*div_v;
+
         //   const Real strain_sq = SQR(dvx_dx) + SQR(dvy_dy) + SQR(dvz_dz);
         //   const Real sxy = 0.5 * (dvx_dy + dvy_dx);
         //   const Real sxz = 0.5 * (dvx_dz + dvz_dx);
@@ -923,19 +935,17 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         //   Real rho_after = prim(IDN,k,j,i) * std::exp(-div_v * dt);
 
         //   if ((dS > eps_floor) && is_sh) {
-        //     cons_scalar(0,k,j,i) += dS/gm1;
-        //     cons_scalar(2,k,j,i) = rho_after/d;
+        //     cons_scalar(3,k,j,i) = 1.0;
         //   }
-        //   cons_scalar(3,k,j,i) = div_v;
         // }
 
 
         // Mateusz's new cool way
-        // Need to calculate heat dissipated in cons_scalar 0
-        // Need shock flag in 2 
-        // Need raw DivV in 3
-        // Only 0 is cumulative
-        Real heat_diss = 0.0;
+        // // Need to calculate heat dissipated in cons_scalar 0
+        // // Need shock flag in 2 
+        // // Need raw DivV in 3
+        // // Only 0 is cumulative
+        // Real heat_diss = 0.0;
         if (NSCALARS > 0) {
           cons_scalar(3,k,j,i) = 0.0;
 
@@ -949,7 +959,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
           const Real gradZy = std::abs(prim_scalar(1,k,j+1,i) - prim_scalar(1,k,j-1,i))/(2.0*dx2);
           const Real gradZz = std::abs(prim_scalar(1,k+1,j,i) - prim_scalar(1,k-1,j,i))/(2.0*dx3);
           const Real gradZ = gradZx + gradZy + gradZz;
-          const Real minGradZ = 0.1*(Zsn-Z0)/dx1;
+          const Real minGradZ = 0.1*std::abs(Zsn)/dx1;
           if (gradZ > minGradZ){
             cons_scalar(3,k,j,i) = 1.0;
           }
@@ -972,52 +982,40 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
           const Real n[3] = {nhatx, nhaty, nhatz};
           int up[3] = {0, 0, 0};
 
-          WhereTo(n, up);
-          // Pick neighbor cell whose direction closest aligns to shock normal
-          // const Real a[3] = {std::abs(n[0]), std::abs(n[1]), std::abs(n[2])};
-          // int i0 = 0, i1 = 1, i2 = 2;                 // sort indices by descending |n|
-          // if (a[i0] < a[i1]) std::swap(i0, i1);
-          // if (a[i1] < a[i2]) std::swap(i1, i2);
-          // if (a[i0] < a[i1]) std::swap(i0, i1);
+          bool is_sh = false;
+          if (grad_rho_mag > 0) {
+            WhereTo(n, up);
 
-          // const Real C1 = a[i0];
-          // const Real C2 = (a[i0] + a[i1]) / std::sqrt(2.0);
-          // const Real C3 = (a[i0] + a[i1] + a[i2]) / std::sqrt(3.0);
+            
+            const int up_x = up[0];
+            const int up_y = up[1];
+            const int up_z = up[2];
 
-          // int ksel = 1; Real best = C1;
-          // if (C2 > best) { best = C2; ksel = 2; }
-          // if (C3 > best) { best = C3; ksel = 3; }
+            const Real rho_up = prim(IDN,k+up_z,j+up_y,i+up_x);
+            const Real rho_down = prim(IDN,k-up_z,j-up_y,i-up_x);
+            const Real P_up = prim(IPR,k+up_z,j+up_y,i+up_x);
+            const Real P_down = prim(IPR,k-up_z,j-up_y,i-up_x);
+            const Real vx_up = prim(IVX,k+up_z,j+up_y,i+up_x);
+            const Real vx_down = prim(IVX,k-up_z,j-up_y,i-up_x);
+            const Real vy_up = prim(IVY,k+up_z,j+up_y,i+up_x);
+            const Real vy_down = prim(IVY,k-up_z,j-up_y,i-up_x);
+            const Real vz_up = prim(IVZ,k+up_z,j+up_y,i+up_x);
+            const Real vz_down = prim(IVZ,k-up_z,j-up_y,i-up_x);
 
-          
-          // const int idx[3] = {i0, i1, i2};
-          // for (int m = 0; m < ksel; ++m) up[idx[m]] = (n[idx[m]] > 0) ? 1 : -1;
-          const int up_x = up[0];
-          const int up_y = up[1];
-          const int up_z = up[2];
+            const Real vs_x = (vx_down - vx_up) * n[0];
+            const Real vs_y = (vy_down - vy_up) * n[1];
+            const Real vs_z = (vz_down - vz_up) * n[2];
 
-          const Real rho_up = prim(IDN,k+up_z,j+up_y,i+up_x);
-          const Real rho_down = prim(IDN,k-up_z,j-up_y,i-up_x);
-          const Real P_up = prim(IPR,k+up_z,j+up_y,i+up_x);
-          const Real P_down = prim(IPR,k-up_z,j-up_y,i-up_x);
-          const Real vx_up = prim(IVX,k+up_z,j+up_y,i+up_x);
-          const Real vx_down = prim(IVX,k-up_z,j-up_y,i-up_x);
-          const Real vy_up = prim(IVY,k+up_z,j+up_y,i+up_x);
-          const Real vy_down = prim(IVY,k-up_z,j-up_y,i-up_x);
-          const Real vz_up = prim(IVZ,k+up_z,j+up_y,i+up_x);
-          const Real vz_down = prim(IVZ,k-up_z,j-up_y,i-up_x);
+            const Real comp = rho_down / rho_up;
+            const Real cs_up = std::sqrt((gm1+1.0)*P_up/rho_up);
 
-          const Real vs_x = (vx_down - vx_up) * n[0];
-          const Real vs_y = (vy_down - vy_up) * n[1];
-          const Real vs_z = (vz_down - vz_up) * n[2];
+            const Real Mach_min = 1.3;
+            const Real rh_cond = vs_x + vs_y + vs_z
+                - (2.0*cs_up/(gm1+2)) * (SQR(Mach_min) - 1)/Mach_min;
+            
+            is_sh = (divv < 0) && (comp >= 1.0) && (rh_cond >= 0);
+          } 
 
-          const Real comp = rho_down / rho_up;
-          const Real cs_up = std::sqrt((gm1+1.0)*P_up/rho_up);
-
-          const Real Mach_min = 1.3;
-          const Real rh_cond = vs_x + vs_y + vs_z
-              - (2.0*cs_up/(gm1+2)) * (SQR(Mach_min) - 1)/Mach_min;
-          
-          const bool is_sh = (divv < 0) && (comp >= 1.0) && (rh_cond >= 0);
           if (is_sh) {
             cons_scalar(3,k,j,i) = 1.0; 
           }
@@ -1041,12 +1039,17 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             // Below the floor, disable cooling but continue heating.
             Real T_new = T + Heating(x3)*gm1*dt;
             cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
-            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);
+            if (NSCALARS > 0) {
+              cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);
+            }
           } else if (T >= Tceil) {
             // Apply ceiling cooling
             // cons(IEN,k,j,i) -= d*d*dt*lambda(T);
             cons(IEN,k,j,i) += (Tceil - T)*d/(gm1);
-            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
+            if (NSCALARS > 0) {
+              cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
+              cons_scalar(2,k,j,i) += std::max((T-Tceil),0.0)*d/(gm1);
+            }
           } else {
             // get basic temp prediction from operator split
             Real T_heat = Heating(x3)*(gm1)* dt + T;
