@@ -823,7 +823,7 @@ void ATHDF5Output<h5out_t>::WriteOutputFile(Mesh *pm, ParameterInput *pin, bool 
 
   // Write .athdf.xdmf file
   int write_xdmf = pin->GetOrAddInteger(output_params.block_name, "xdmf", 1);
-  if (Globals::my_rank == 0 && write_xdmf != 0)
+  if (Globals::my_rank == 0 && write_xdmf != 0 && output_params.include_mesh_data)
     MakeXDMF();
 
   // Delete data storage

@@ -2,6 +2,7 @@
 
 # Standard modules
 import sys
+import os
 
 # Other modules
 import logging
@@ -90,7 +91,7 @@ def run(**kwargs):
         if data_format.startswith('uint'):
             format_args += ['output1/vmin=0', 'output1/vmax=384']
         if data_format == 'uint8':
-            format_args += ['output1/mesh_data=false', 'output1/xdmf=0']
+            format_args += ['output1/mesh_data=false']
         athena.run('../tst/regression/bin/athinput.from_array_formats', format_args)
 
 
@@ -177,6 +178,9 @@ def analyze():
                 if data_format == 'uint8':
                     if 'x1f' in f or 'Coordinates' in f.attrs:
                         logger.warning('uint8 output unexpectedly contains mesh data')
+                        analyze_status = False
+                    if os.path.exists(filename + '.xdmf'):
+                        logger.warning('uint8 output unexpectedly contains XDMF')
                         analyze_status = False
                 elif f['x1f'].dtype != np.float64:
                     logger.warning('uint64 coordinate dtype is incorrect')
