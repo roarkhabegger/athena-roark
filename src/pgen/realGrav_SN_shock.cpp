@@ -41,6 +41,14 @@
 #include "../scalars/scalars.hpp"
 
 
+
+
+
+#if NSCALARS != 4
+#error "realGrav_SN_shock requires exactly NSCALARS=3 (0: rho*e, 1: metallicity, 2: cooling diagnostic)"
+#endif
+
+
 //======================================================================================
 //! \fn void MeshBlock::ProblemGenerator(ParameterInput *pin)
 //  \brief Stratified medium with supernova injections and realistic gravitational profile
@@ -50,7 +58,7 @@
 Real A, B, C, D, E, R, rh, rho_0, z_peak, rho_tigress;
 
 //Initial paramters
-Real pres0, dens0, invbeta, angle;
+Real pres0, dens0, invbeta, angle, Z0;
 
 //Cooling Parameters
 Real HeatingRate, HeatingMin;
@@ -64,17 +72,18 @@ Real invY(Real T);
 int NInjections = 0;
 double Esn_th;
 double Esn_mom;
+double Zsn;
 double Msn;
 double injL;
 Real inj_moment_correction;
 Real max_dt;
-Real max_CoolAdRatio;
+Real de_threshold;
 Real eps_floor;
 Real comp_tol;
 Real rank_tol;
+
 Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2);
 int ShockRefinementCondition(MeshBlock *pmb);
-
 
 // All in cgs units
 const Real k_B = 1.380649e-16;
@@ -169,7 +178,6 @@ Real (*potential)(Real z);
 // Return gravitational potential at height z
 
 Real grav_none(Real z) {
-
   return 0.0;
 }
 Real pot_none(Real z) {
@@ -392,20 +400,19 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "B Scale    = " << B_scale << std::endl;
     std::cout << "multilevel = " << multilevel << std::endl;
 
-    if ((NSCALARS > 0) && (NSCALARS !=4)) { 
-      throw std::runtime_error("### FATAL ERROR in realGrav_SN_table.cpp: Wrong number of NScalars, Should Be 4");
-    }
   }
 
   //Load in parameters
   if (MAGNETIC_FIELDS_ENABLED){
     invbeta = pin->GetReal("problem","invbeta");
     angle = pin->GetOrAddReal("problem","B_angle",0.0) * PI/180.0; // in radians
+  } else {
+    invbeta = 0.0;
   }
   
   Real T0 = pin->GetReal("problem", "T0"); // now T is in K
   Real n0 = pin->GetReal("problem", "n0"); // midplane particles per cm^3
-
+  Z0 = pin->GetReal("problem", "Z0"); // initial metallicity
   Real gm1 = pin->GetReal("hydro","gamma") - 1;
   
   dens0 = n0 / n_scale; 
@@ -445,7 +452,12 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   dfloor = pin->GetReal("hydro","dfloor");
 
   max_dt = pin->GetOrAddReal("problem","max_dt",FLT_MAX);
-  max_CoolAdRatio = pin->GetOrAddReal("problem","max_CoolAdRatio",0.1);
+  de_threshold = pin->GetOrAddReal("problem","de_threshold",1.0e-2);
+
+  Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51/(e_scale*pow(l_scale,3));
+  Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51/(e_scale*pow(l_scale,3));
+  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
+  Zsn = pin->GetOrAddReal("problem","Zsn",0.1);
 
   Real dx = (pin->GetReal("mesh","x1max") - pin->GetReal("mesh","x1min"))/(pin->GetInteger("mesh","nx1"));
   Real guessInjL = pin->GetReal("problem","InjL");
@@ -459,6 +471,10 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
       final_footprint = n;
     }
   }
+  if ((final_footprint < 1) && (Esn_mom > 0)) {
+    throw std::runtime_error(
+        "InjL is too small: no footprint supports momentum injection");
+  }
   if (rank == 0) {
     std::cout << "Initial guess for injection length (in cells): " << guessInjL << std::endl;
     std::cout << "Final injection length (in cells): " << finalInjL << std::endl;
@@ -467,13 +483,6 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   inj_moment_correction = (3.0 / 5.0) * footprints[final_footprint] * SQR(finalInjL)/ first_unity_moments[final_footprint];
   
 
-
-  Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51/(e_scale*pow(l_scale,3));
-  Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51/(e_scale*pow(l_scale,3));
-  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
-  eps_floor = pin->GetOrAddReal("problem","eps_floor",FLT_MIN);
-  comp_tol = pin->GetOrAddReal("problem","comp_tol",0.1);
-  rank_tol = pin->GetOrAddReal("problem","rank_tol",0.1);
   if (adaptive) {
     EnrollUserRefinementCondition(ShockRefinementCondition);
   }
@@ -544,7 +553,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   
   Tbins = pin->GetOrAddInteger("problem", "Tbins", 600);
-  const char cooling_file = pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
+  std::string cooling_file = pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
   int start_file[2] = {0, 20};
   int count_fileY[2] = {Tbins + 1, 1};
   int count_fileT[2] = {Tbins, 1};
@@ -663,23 +672,14 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
 void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
-  // AllocateUserOutputVariables(2);
-  // return;
+
 }
 
 // can just change it to the user out var being potential and gravity, respectively, and the init stuff above will take care of which one
 
 void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
 {
-  // for(int k=ks; k<=ke; k++) {
-  //   for(int j=js; j<=je; j++) {
-  //     for(int i=is; i<=ie; i++) {
-  //       Real z = pcoord->x3v(k);
-  //       user_out_var(0,k,j,i) = potential(z);
-  //       user_out_var(1,k,j,i) = gravity(z);
-  //     }
-  //   }
-  // }
+
 }
 
 
@@ -687,8 +687,8 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
   Mesh *pm = pmy_mesh; 
   Real myGamma = pin->GetReal("hydro","gamma");
   
-  Real qshear = pin->GetReal("orbital_advection","qshear");
-  Real Omega0 = pin->GetReal("orbital_advection","Omega0");
+  Real qshear = pin->GetOrAddReal("orbital_advection","qshear",0.0);
+  Real Omega0 = pin->GetOrAddReal("orbital_advection","Omega0",0.0);
 
   Real gm1 = myGamma - 1;
 
@@ -718,8 +718,8 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
             + 0.5 * (SQR(phydro->u(IM1, k, j, i))+ SQR(phydro->u(IM2, k, j, i))+ SQR(phydro->u(IM3, k, j, i)))/ phydro->u(IDN, k, j, i);
         }
         if (NSCALARS > 0) {
-          pscalars->s(0,k,j,i) = 0.0;
-          pscalars->s(1,k,j,i) = 0.0;
+          pscalars->s(0,k,j,i) = pres/gm1;
+          pscalars->s(1,k,j,i) = Z0*dens;
           pscalars->s(2,k,j,i) = 0.0;
           pscalars->s(3,k,j,i) = 0.0;
         }
@@ -764,10 +764,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
             Real T0 = pres0/dens0;
             Real dens = dens0 * std::exp( -1* (potential(x3) - potential(0)) * dens0/(pres0 * (1 + invbeta)));
             Real pres = dens * T0 ;
-            // Real T0 = pres0/dens0;
-            // Real Tz = T0 + (potential(x2) - potential(0))/((1+invbeta)* (alpha(T0))-1);
-            // Real dens = HeatingRate / lambda(Tz);  
-            // Real pres = dens * Tz ;
+
             Real b0 = sqrt(2*pres*invbeta);
             pfield->b.x2f(k,j,i) = b0* std::sin(angle);
           }
@@ -856,6 +853,17 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
       for (int i=pmb->is; i<=pmb->ie; ++i) {
         Real d = prim(IDN,k,j,i);
         Real p = prim(IPR,k,j,i);
+
+        // energy switch on post-flux state: E_th = E - KE - E_B
+        const Real ke_c = 0.5*(SQR(cons(IM1,k,j,i)) + SQR(cons(IM2,k,j,i))
+                               + SQR(cons(IM3,k,j,i)))/cons(IDN,k,j,i);
+        const Real eb_c = MAGNETIC_FIELDS_ENABLED
+            ? 0.5*(SQR(bcc(IB1,k,j,i)) + SQR(bcc(IB2,k,j,i)) + SQR(bcc(IB3,k,j,i)))
+            : 0.0;
+        const Real frac_c = (cons(IEN,k,j,i) - ke_c - eb_c)/cons(IEN,k,j,i);
+        const bool unhealthy = !(frac_c >= de_threshold);  // NaN counts as unhealthy
+        const Real p_best = unhealthy ? std::max(gm1*cons_scalar(0,k,j,i), pfloor) : p;
+
         Real x1 = pmb->pcoord->x1v(i);
         Real x2 = pmb->pcoord->x2v(j);
         Real x3 = pmb->pcoord->x3v(k);
@@ -929,17 +937,23 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         // Only 0 is cumulative
         Real heat_diss = 0.0;
         if (NSCALARS > 0) {
-          cons_scalar(2,k,j,i) = 0.0;
           cons_scalar(3,k,j,i) = 0.0;
 
           // Calculate velocity Divergence
-          const Real dvx_dx = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1)) / (2.0*dx1);
-          const Real dvy_dy = (prim(IVY,k,j+1,i) - prim(IVY,k,j-1,i)) / (2.0*dx2);
-          const Real dvz_dz = (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i)) / (2.0*dx3);
+          const Real divv = (prim(IVX,k,j,i+1) - prim(IVX,k,j,i-1))/(2.0*dx1)
+                          + (prim(IVY,k,j+1,i) - prim(IVY,k,j-1,i))/(2.0*dx2)
+                          + (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i))/(2.0*dx3);
+          cons_scalar(0,k,j,i) -= dt*p_best*divv;
+          // cons_scalar(3,k,j,i) = div_v;
+          const Real gradZx = std::abs(prim_scalar(1,k,j,i+1) - prim_scalar(1,k,j,i-1))/(2.0*dx1);
+          const Real gradZy = std::abs(prim_scalar(1,k,j+1,i) - prim_scalar(1,k,j-1,i))/(2.0*dx2);
+          const Real gradZz = std::abs(prim_scalar(1,k+1,j,i) - prim_scalar(1,k-1,j,i))/(2.0*dx3);
+          const Real gradZ = gradZx + gradZy + gradZz;
+          const Real minGradZ = 0.1*(Zsn-Z0)/dx1;
+          if (gradZ > minGradZ){
+            cons_scalar(3,k,j,i) = 1.0;
+          }
 
-          const Real div_v = dvx_dx + dvy_dy + dvz_dz;
-
-          cons_scalar(3,k,j,i) = div_v;
 
           // Calculate heat dissipated and compression ratio
           // Shock Zone candidates need 
@@ -1003,16 +1017,9 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
           const Real rh_cond = vs_x + vs_y + vs_z
               - (2.0*cs_up/(gm1+2)) * (SQR(Mach_min) - 1)/Mach_min;
           
-          const bool is_sh = (div_v < 0) && (comp >= 1.0) && (rh_cond >= 0);
+          const bool is_sh = (divv < 0) && (comp >= 1.0) && (rh_cond >= 0);
           if (is_sh) {
-            cons_scalar(2,k,j,i) = 1.0; 
-            Real P_ad = p * pow(cons(IDN,k,j,i)/d,gm1+1);
-            Real ME = 0.5*(bcc(IB1,k,j,i)*bcc(IB1,k,j,i) + bcc(IB2,k,j,i)*bcc(IB2,k,j,i) + bcc(IB3,k,j,i)*bcc(IB3,k,j,i));
-            Real KE = 0.5 * (cons(IM1,k,j,i)*cons(IM1,k,j,i) + cons(IM2,k,j,i)*cons(IM2,k,j,i) + cons(IM3,k,j,i)*cons(IM3,k,j,i)) / cons(IDN,k,j,i);
-            Real Eth = cons(IEN,k,j,i) - KE - ME;
-            Real P_true = gm1*(Eth);
-            Real dS = std::max(P_true - P_ad, 0.0);
-            cons_scalar(0,k,j,i) += dS / gm1;
+            cons_scalar(3,k,j,i) = 1.0; 
           }
         }
 
@@ -1026,17 +1033,20 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         if (NON_BAROTROPIC_EOS) cons(IEN,k,j,i) += src*prim(IVZ,k,j,i);
         
 
-        //COOLING and HEATING
-        if ((d> dfloor) && (p> pfloor) ) {
+         //COOLING and HEATING
+        if ((d> dfloor) && (p_best> pfloor) ) {
         // if (d> dfloor)  {
-          Real T = p/d;
-          if (T <= Tfloor) { 
-            // Apply floor heating
-            cons(IEN,k,j,i) += (Tfloor - T)*d/(gm1);
+          Real T = p_best/d;
+          if (T <= Tfloor) {
+            // Below the floor, disable cooling but continue heating.
+            Real T_new = T + Heating(x3)*gm1*dt;
+            cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
+            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);
           } else if (T >= Tceil) {
             // Apply ceiling cooling
             // cons(IEN,k,j,i) -= d*d*dt*lambda(T);
             cons(IEN,k,j,i) += (Tceil - T)*d/(gm1);
+            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
           } else {
             // get basic temp prediction from operator split
             Real T_heat = Heating(x3)*(gm1)* dt + T;
@@ -1055,7 +1065,6 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
                 if ((Tcrit>=Tlows(b)) && (Tcrit<=Tupps(b)) && aks(b) > 1.0) {
                   Real crit_sign = (Tcrit/T_scale - T) > 0 ? 1.0 : -1.0;
                   if (sign == crit_sign) {
-                    
                     T_new = Tcrit/T_scale;  
                   }
                 }
@@ -1068,8 +1077,22 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             } 
             cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
             if (NSCALARS > 0) {
-              cons_scalar(1,k,j,i) += std::max((T-T_new),0.0)*d/(gm1);
+              cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);   // thermal: rho*e follows
+              cons_scalar(2,k,j,i) += std::max((T-T_new),0.0)*d/(gm1);
             }
+          }
+        }
+
+        // reconcile energy with the switch decision (before injection)
+        {
+          const Real ke_f = 0.5*(SQR(cons(IM1,k,j,i)) + SQR(cons(IM2,k,j,i))
+                                 + SQR(cons(IM3,k,j,i)))/cons(IDN,k,j,i);
+          const Real eth_f = cons(IEN,k,j,i) - ke_f - eb_c;
+          if (eth_f/cons(IEN,k,j,i) >= de_threshold) {
+            cons_scalar(0,k,j,i) = eth_f;
+          } else {
+            cons_scalar(0,k,j,i) = std::max(cons_scalar(0,k,j,i), pfloor/gm1);
+            cons(IEN,k,j,i) = ke_f + eb_c + cons_scalar(0,k,j,i);
           }
         }
 
@@ -1087,10 +1110,12 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
               const Real dmass = Msn / SN_Vol;
               const Real dthermal = Esn_th / SN_Vol;
               cons(IDN,k,j,i) += dmass;
+              cons_scalar(1,k,j,i) += dmass * Zsn;   // metallicity
               cons(IM1,k,j,i) += dmass * prim(IVX,k,j,i);
               cons(IM2,k,j,i) += dmass * prim(IVY,k,j,i);
               cons(IM3,k,j,i) += dmass * prim(IVZ,k,j,i);
               cons(IEN,k,j,i) += dthermal + 0.5 * dmass * (SQR(prim(IVX,k,j,i)) + SQR(prim(IVY,k,j,i)) + SQR(prim(IVZ,k,j,i)));
+              cons_scalar(0,k,j,i) += dthermal;
 
               if ((dist > 0.0) && (Esn_mom > 0.0))  {
                 const Real locDens = prim(IDN,k,j,i) + dmass;
@@ -1150,43 +1175,7 @@ Real MyTimeStep(MeshBlock *pmb)
     inj_dt = pm->cfl_number * dx / signal_speed;
   } 
   return std::min(max_dt, inj_dt);
-//   Real cool_dt = FLT_MAX;
-//   Real adiabatic_dt = FLT_MAX;
-//   for (int k=pmb->ks; k<=pmb->ke; ++k) {
-//     for (int j=pmb->js; j<=pmb->je; ++j) {
-// #pragma omp simd
-//       for (int i=pmb->is; i<=pmb->ie; ++i) {
-//         Real d = prim(IDN,k,j,i);
-//         Real p = prim(IPR,k,j,i);
-//         Real v = std::sqrt(SQR(prim(IVX,k,j,i)) + SQR(prim(IVY,k,j,i)) + SQR(prim(IVZ,k,j,i)));
-//         Real dx = pmb->pcoord->dx1v(i);
-//         Real x3 = pmb->pcoord->x3v(k);
-        
-//         if ((d> dfloor) && (p> pfloor) ) {
-//         // if (d> dfloor)  {
-//           Real T = p/d;
-//           Real Etherm = p/(gm1);
-//           if ((T >Tfloor) && (T < Tceil)) {
-//             Real func = std::abs(d*(Heating(x3) - d * lambda(T)));
-//             Real dt_cool = Etherm/func;
-//             cool_dt = std::min(cool_dt, pm->cfl_number * dt_cool);
 
-          
-//             Real c_s = std::sqrt((gm1+1) * p / d);
-//             Real dt_ad = dx / (c_s + v);
-//             adiabatic_dt = std::min(adiabatic_dt, pm->cfl_number * dt_ad);
-//           }
-//         }
-//       }
-//     }
-//   }
-  // Real ratio = cool_dt / adiabatic_dt;
-  // if (ratio < max_CoolAdRatio){
-  //   return std::min(max_dt, inj_dt);
-  // } else {
-  //   return std::min(max_dt, std::min(inj_dt, cool_dt));
-  // }
-  
 
 }
 
@@ -1199,6 +1188,16 @@ Real MyTimeStep(MeshBlock *pmb)
 void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
                             FaceField &b, Real time, Real dt,
                             int il, int iu, int jl, int ju, int kl, int ku, int ngh) {
+// ghost rho*e as primitive r = e (s = dfloor*r = pfloor/(gamma-1))
+  if (NSCALARS > 0) {
+    for (int k=1; k<=ngh; ++k) {
+      for (int j=jl; j<=ju; ++j) {
+        for (int i=il; i<=iu; ++i) {
+          pmb->pscalars->r(0,kl-k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+        }
+      }
+    }
+  }                              
   for (int n=0; n<(NHYDRO); ++n) {
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) { 
@@ -1265,6 +1264,16 @@ void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
 void DiodeOuterX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
                             FaceField &b, Real time, Real dt,
                             int il, int iu, int jl, int ju, int kl, int ku, int ngh) {
+  // ghost rho*e as primitive r = e (s = dfloor*r = pfloor/(gamma-1))
+  if (NSCALARS > 0) {
+    for (int k=1; k<=ngh; ++k) {
+      for (int j=jl; j<=ju; ++j) {
+        for (int i=il; i<=iu; ++i) {
+          pmb->pscalars->r(0,ku+k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+        }
+      }
+    }
+  }
   for (int n=0; n<(NHYDRO); ++n) {
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) {   

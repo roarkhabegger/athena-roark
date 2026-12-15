@@ -82,10 +82,12 @@ double injL;
 Real inj_moment_correction;
 Real max_dt;
 Real max_CoolAdRatio;
+Real de_threshold;   // energy switch: thermal fraction E_th/E below which rho*e is used
+
+
 
 Real IsShock(Real rho1, Real v1, Real p1, Real rho2, Real v2, Real p2);
 int ShockRefinementCondition(MeshBlock *pmb);
-
 
 // All in cgs units
 const Real k_B = 1.380649e-16;
@@ -180,7 +182,6 @@ Real MyTimeStep(MeshBlock *pmb);
 
 //Floors for Diode boundary conds
 Real dfloor, pfloor; // Floor values for density and rpessure
-Real de_threshold;   // energy switch: thermal fraction E_th/E below which rho*e is used
 
 //x3 boundaries with vacuum
 void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
