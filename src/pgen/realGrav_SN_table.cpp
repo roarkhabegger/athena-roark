@@ -42,6 +42,10 @@
 #include "../parameter_input.hpp"
 #include "../scalars/scalars.hpp"
 
+#if CR_ENABLED
+#include "../cr/cr.hpp"
+#endif
+
 #if NSCALARS != 3
 #error \
     "realGrav_SN_table requires exactly NSCALARS=3 (0: rho*e, 1: metallicity, 2: cooling diagnostic)"  // NOLINT(whitespace/line_length)
@@ -56,8 +60,8 @@
 // Gravitational parameters
 Real A, B, C, D, E, R, rh, rho_0, z_peak, rho_tigress;
 
-// Initial paramters
-Real pres0, dens0, invbeta, Z0, lambdaB;
+//Initial paramters
+Real pres0, dens0, invbeta, Z0;
 
 // Cooling Parameters
 Real HeatingRate, HeatingMin;
@@ -70,6 +74,10 @@ Real invY(Real T);
 int NInjections = 0;
 double Esn_th;
 double Esn_mom;
+#if CR_ENABLED
+Real Esn_cr;
+Real sigmaParl, sigmaPerp;
+#endif
 double Zsn;
 double Msn;
 double injL;
@@ -152,6 +160,22 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
               const AthenaArray<Real> &prim_scalar,
               const AthenaArray<Real> &bcc, AthenaArray<Real> &cons,
               AthenaArray<Real> &cons_scalar);
+
+#if CR_ENABLED
+void CRInjectionSource(MeshBlock *pmb, const Real time, const Real dt,
+                       const AthenaArray<Real> &prim, FaceField &b,
+                       AthenaArray<Real> &u_cr);
+void DiodeCRInnerX3(MeshBlock *pmb, Coordinates *pco, CosmicRay *pcr,
+                    const AthenaArray<Real> &prim, FaceField &b,
+                    AthenaArray<Real> &u_cr, Real time, Real dt,
+                    int is, int ie, int js, int je, int ks, int ke, int ngh);
+void DiodeCROuterX3(MeshBlock *pmb, Coordinates *pco, CosmicRay *pcr,
+                    const AthenaArray<Real> &prim, FaceField &b,
+                    AthenaArray<Real> &u_cr, Real time, Real dt,
+                    int is, int ie, int js, int je, int ks, int ke, int ngh);
+void Diffusion(MeshBlock *pmb, AthenaArray<Real> &u_cr,
+               AthenaArray<Real> &prim, AthenaArray<Real> &bcc);
+#endif
 
 Real MyTimeStep(MeshBlock *pmb);
 
@@ -378,18 +402,11 @@ Real Yinv(Real y) {
   return T / T_scale;  // return in code units
 }
 
-Real MagneticSupportFraction(Real x1) {
-  if (MAGNETIC_FIELDS_ENABLED) {
-    const Real phase = 2.0 * PI * x1 / lambdaB;
-    return invbeta * SQR(std::sin(phase));
-  }
-  return 0.0;
-}
 
-Real HSEDensity(Real x1, Real z) {
-  const Real support = 1.0 + MagneticSupportFraction(x1);
-  return dens0 *
-         std::exp(-(potential(z) - potential(0)) * dens0 / (pres0 * support));
+Real HSEDensity(Real z) {
+  const Real support = 1.0 + invbeta;
+  return dens0 * std::exp(-(potential(z) - potential(0)) * dens0
+                          / (pres0 * support));
 }
 
 Real Heating(Real z) {
@@ -409,12 +426,9 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "multilevel = " << multilevel << std::endl;
   }
 
-  // Load in parameters
-  if (MAGNETIC_FIELDS_ENABLED) {
-    invbeta = pin->GetReal("problem", "invbeta");
-    Real NB = pin->GetOrAddReal("problem", "NB", 1.0);
-    Real Lx = pin->GetReal("mesh", "x1max") - pin->GetReal("mesh", "x1min");
-    lambdaB = Lx / NB;
+  //Load in parameters
+  if (MAGNETIC_FIELDS_ENABLED){
+    invbeta = pin->GetReal("problem","invbeta");
   } else {
     invbeta = 0.0;
   }
@@ -447,31 +461,44 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     potential = pot_none;
   }
 
-  A = pin->GetOrAddReal("problem", "A", 30.0);   // surface density in Msun/pc^2
-  B = pin->GetOrAddReal("problem", "B", 100.0);  // scale height in pc
-  C = pin->GetOrAddReal("problem", "C", 1.0);
-  D = pin->GetOrAddReal("problem", "D", 1.0);
-  E = pin->GetOrAddReal("problem", "E", 1.0);
-  R = pin->GetReal("problem", "R");
 
-  pfloor = pin->GetReal("hydro", "pfloor");
-  dfloor = pin->GetReal("hydro", "dfloor");
-  de_threshold = pin->GetOrAddReal("problem", "de_threshold", 1.0e-2);
 
-  max_dt = pin->GetOrAddReal("problem", "max_dt", FLT_MAX);
-  max_CoolAdRatio = pin->GetOrAddReal("problem", "max_CoolAdRatio", 0.1);
+  A = pin->GetOrAddReal("problem","A",30.0); // surface density in Msun/pc^2
+  B = pin->GetOrAddReal("problem","B",100.0); // scale height in pc
+  C = pin->GetOrAddReal("problem","C",1.0); 
+  D = pin->GetOrAddReal("problem","D",1.0);
+  E = pin->GetOrAddReal("problem","E",1.0);  
+  R = pin->GetReal("problem","R");
 
-  Esn_th = pin->GetOrAddReal("problem", "Esn_th", 0.8) * 1.0e51 /
-           (e_scale * std::pow(l_scale, 3));
-  Esn_mom = pin->GetOrAddReal("problem", "Esn_mom", 0.2) * 1.0e51 /
-            (e_scale * std::pow(l_scale, 3));
-  Msn = pin->GetOrAddReal("problem", "Msn", 1.0) * M_sun /
-        (rho_scale * std::pow(l_scale, 3));
-  Zsn = pin->GetOrAddReal("problem", "Zsn", 0.1);
 
-  Real dx = (pin->GetReal("mesh", "x1max") - pin->GetReal("mesh", "x1min")) /
-            (pin->GetInteger("mesh", "nx1"));
-  Real guessInjL = pin->GetReal("problem", "InjL");
+  pfloor = pin->GetReal("hydro","pfloor");
+  dfloor = pin->GetReal("hydro","dfloor");
+  de_threshold = pin->GetOrAddReal("problem","de_threshold",1.0e-2);
+
+  max_dt = pin->GetOrAddReal("problem","max_dt",FLT_MAX);
+  max_CoolAdRatio = pin->GetOrAddReal("problem","max_CoolAdRatio",0.1);
+
+  Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51/(e_scale*pow(l_scale,3));
+  Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51/(e_scale*pow(l_scale,3));
+#if CR_ENABLED
+  Esn_cr = pin->GetOrAddReal("problem","Esn_cr",0.1) * 1.0e51/(e_scale*pow(l_scale,3));
+  const Real vmax = pin->GetOrAddReal("cr", "vmax", 1.0);
+  const Real kappaPerp = pin->GetOrAddReal("cr", "kappaPerp", 3.0e28)
+                         / (v_scale * l_scale);
+  const Real kappaParl = pin->GetOrAddReal("cr", "kappaParl", 3.0e28)
+                         / (v_scale * l_scale);
+  sigmaPerp = vmax / (3.0 * kappaPerp);
+  sigmaParl = vmax / (3.0 * kappaParl);
+  if (rank == 0) {
+    std::cout << "sigmaParl = " << sigmaParl << std::endl;
+    std::cout << "sigmaPerp = " << sigmaPerp << std::endl;
+  }
+#endif
+  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
+  Zsn = pin->GetOrAddReal("problem","Zsn",0.1);
+
+  Real dx = (pin->GetReal("mesh","x1max") - pin->GetReal("mesh","x1min"))/(pin->GetInteger("mesh","nx1"));
+  Real guessInjL = pin->GetReal("problem","InjL");
   Real finalInjL = std::pow(3.0 * footprints[0] / (4.0 * PI), 1.0 / 3.0);
   int final_footprint = 0;
   for (int n = 1; n < 214; ++n) {
@@ -512,6 +539,14 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
               << " code-energy units ("
               << Esn_mom * e_scale * std::pow(l_scale, 3) << " erg)"
               << std::endl;
+  #if CR_ENABLED
+    std::cout << "Injected cosmic-ray energy = " << Esn_cr
+          << " code-energy units ("
+          << Esn_cr * e_scale * std::pow(l_scale, 3) << " erg)"
+          << std::endl;
+  #endif
+
+    
   }
 
   EnrollUserTimeStepFunction(MyTimeStep);
@@ -672,11 +707,17 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   if (mesh_bcs[BoundaryFace::inner_x3] == BoundaryFlag::user) {
     EnrollUserBoundaryFunction(BoundaryFace::inner_x3, DiodeInnerX3);
+#if CR_ENABLED
+    EnrollUserCRBoundaryFunction(BoundaryFace::inner_x3, DiodeCRInnerX3);
+#endif
   }
 
   if (mesh_bcs[BoundaryFace::outer_x3] == BoundaryFlag::user) {
     EnrollUserBoundaryFunction(BoundaryFace::outer_x3, DiodeOuterX3);
-  }
+#if CR_ENABLED
+    EnrollUserCRBoundaryFunction(BoundaryFace::outer_x3, DiodeCROuterX3);
+#endif
+  } 
 
   // Check if Temp_inj will be higher than T_ceil
 
@@ -695,7 +736,12 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   return;
 }
 
-void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
+void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
+{
+#if CR_ENABLED
+  pcr->EnrollOpacityFunction(Diffusion);
+  pcr->EnrollUserCRSource(CRInjectionSource);
+#endif
   // AllocateUserOutputVariables(2);
   // return;
 }
@@ -730,9 +776,9 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
       for (int i = is; i <= ie; ++i) {
         Real x3 = pcoord->x3v(k);
         Real x1 = pcoord->x1v(i);
-        Real T0 = pres0 / dens0;
-        Real dens = HSEDensity(x1, x3);
-        Real pres = dens * T0;
+        Real T0 = pres0/dens0;
+        Real dens = HSEDensity(x3);
+        Real pres = dens * T0 ;
 
         phydro->u(IDN, k, j, i) = dens;
         phydro->u(IM1, k, j, i) = 0.0;
@@ -753,11 +799,34 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
           pscalars->s(1, k, j, i) = Z0 * dens;  // metallicity
           pscalars->s(2, k, j, i) = 0.0;        // cooling-energy diagnostic
         }
+#if CR_ENABLED
+        pcr->u_cr(CRE, k, j, i) = 3.0 * pfloor;  // Initialize to CR energy floor (3*pfloor)
+        pcr->u_cr(CRF1, k, j, i) = 0.0;
+        pcr->u_cr(CRF2, k, j, i) = 0.0;
+        pcr->u_cr(CRF3, k, j, i) = 0.0;
+#endif
       }
     }
   }
   // std::cout << " Max HSE Err = " << maxErr << std::endl;
 
+#if CR_ENABLED
+  int nz1 = block_size.nx1 + 2 * NGHOST;
+  int nz2 = block_size.nx2;
+  if (nz2 > 1) nz2 += 2 * NGHOST;
+  int nz3 = block_size.nx3;
+  if (nz3 > 1) nz3 += 2 * NGHOST;
+  for (int k = 0; k < nz3; ++k) {
+    for (int j = 0; j < nz2; ++j) {
+      for (int i = 0; i < nz1; ++i) {
+        pcr->sigma_diff(0, k, j, i) = sigmaParl;
+        pcr->sigma_diff(1, k, j, i) = sigmaPerp;
+        pcr->sigma_diff(2, k, j, i) = sigmaPerp;
+      }
+    }
+  }
+#endif
+  
   // Add horizontal magnetic field lines, to show streaming and diffusion
   // along magnetic field ines
   if (MAGNETIC_FIELDS_ENABLED) {
@@ -778,17 +847,16 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
       }
     }
     if (block_size.nx2 > 1) {
-      for (int k = ks; k <= ke; ++k) {
-        for (int j = js; j <= je + 1; ++j) {
-          for (int i = is; i <= ie; ++i) {
-            Real x1 = pcoord->x1v(i);
+      for (int k=ks; k<=ke; ++k) {
+        for (int j=js; j<=je+1; ++j) {
+          for (int i=is; i<=ie; ++i) {
             Real x3 = pcoord->x3v(k);
-            Real T0 = pres0 / dens0;
-            Real dens = HSEDensity(x1, x3);
-            Real pres = dens * T0;
+            Real T0 = pres0/dens0;
+            Real dens = HSEDensity(x3);
+            Real pres = dens * T0 ;
 
-            Real b0 = std::sqrt(2 * pres * invbeta);
-            pfield->b.x2f(k, j, i) = b0 * std::sin(2.0 * M_PI * x1 / lambdaB);
+            Real b0 = sqrt(2*pres*invbeta);
+            pfield->b.x2f(k,j,i) = b0;
           }
         }
       }
@@ -1039,7 +1107,183 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   return;
 }
 
-Real MyTimeStep(MeshBlock *pmb) {
+#if CR_ENABLED
+void CRInjectionSource(MeshBlock *pmb, const Real time, const Real dt,
+                       const AthenaArray<Real> &, FaceField &,
+                       AthenaArray<Real> &u_cr) {
+  Mesh *pm = pmb->pmy_mesh;
+  if (NInjections == 0 || Esn_cr <= 0.0 || dt <= 0.0 || pm->dt <= 0.0) {
+    return;
+  }
+
+  const Real *injection_times = pm->ruser_mesh_data[0].data();
+  const int first_injection = static_cast<int>(
+      std::lower_bound(injection_times, injection_times + NInjections, time)
+      - injection_times);
+  const int last_injection = static_cast<int>(
+      std::lower_bound(injection_times, injection_times + NInjections,
+                       time + pm->dt) - injection_times);
+  if (first_injection >= last_injection) {
+    return;
+  }
+
+  const Real injection_volume = 4.0 * PI / 3.0 * std::pow(injL, 3);
+  const Real stage_energy_density = Esn_cr / injection_volume * dt / pm->dt;
+  for (int k = pmb->ks; k <= pmb->ke; ++k) {
+    const Real x3 = pmb->pcoord->x3v(k);
+    for (int j = pmb->js; j <= pmb->je; ++j) {
+      const Real x2 = pmb->pcoord->x2v(j);
+      for (int i = pmb->is; i <= pmb->ie; ++i) {
+        const Real x1 = pmb->pcoord->x1v(i);
+        for (int m = first_injection; m < last_injection; ++m) {
+          const Real x10 = pm->ruser_mesh_data[1](m);
+          const Real x20 = pm->ruser_mesh_data[2](m);
+          const Real x30 = pm->ruser_mesh_data[3](m);
+          const Real dist = std::sqrt(SQR(x1 - x10) + SQR(x2 - x20)
+                                      + SQR(x3 - x30));
+          if (dist <= injL) {
+            u_cr(CRE, k, j, i) += stage_energy_density;
+          }
+        }
+      }
+    }
+  }
+}
+#endif
+
+#if CR_ENABLED
+void Diffusion(MeshBlock *pmb, AthenaArray<Real> &u_cr,
+               AthenaArray<Real> &prim, AthenaArray<Real> &bcc) {
+  CosmicRay *pcr = pmb->pcr;
+  int kl = pmb->ks, ku = pmb->ke;
+  int jl = pmb->js, ju = pmb->je;
+  int il = pmb->is - 1, iu = pmb->ie + 1;
+  if (pmb->block_size.nx2 > 1) {
+    --jl;
+    ++ju;
+  }
+  if (pmb->block_size.nx3 > 1) {
+    --kl;
+    ++ku;
+  }
+
+  for (int k = kl; k <= ku; ++k) {
+    for (int j = jl; j <= ju; ++j) {
+#pragma omp simd
+      for (int i = il; i <= iu; ++i) {
+        pcr->sigma_diff(0, k, j, i) = sigmaParl;
+        pcr->sigma_diff(1, k, j, i) = sigmaPerp;
+        pcr->sigma_diff(2, k, j, i) = sigmaPerp;
+      }
+    }
+  }
+
+  const Real invlim = 1.0 / pcr->vmax;
+  if (MAGNETIC_FIELDS_ENABLED) {
+    for (int k = kl; k <= ku; ++k) {
+      for (int j = jl; j <= ju; ++j) {
+        pmb->pcoord->CenterWidth1(k, j, il - 1, iu + 1, pcr->cwidth);
+        for (int i = il; i <= iu; ++i) {
+          const Real distance = 0.5 * (pcr->cwidth(i - 1) + pcr->cwidth(i + 1))
+                               + pcr->cwidth(i);
+          const Real dprdx = (u_cr(CRE, k, j, i + 1)
+                              - u_cr(CRE, k, j, i - 1)) / (3.0 * distance);
+          pcr->b_grad_pc(k, j, i) = bcc(IB1, k, j, i) * dprdx;
+        }
+
+        pmb->pcoord->CenterWidth2(k, j - 1, il, iu, pcr->cwidth1);
+        pmb->pcoord->CenterWidth2(k, j, il, iu, pcr->cwidth);
+        pmb->pcoord->CenterWidth2(k, j + 1, il, iu, pcr->cwidth2);
+        for (int i = il; i <= iu; ++i) {
+          const Real distance = 0.5 * (pcr->cwidth1(i) + pcr->cwidth2(i))
+                               + pcr->cwidth(i);
+          const Real dprdy = (u_cr(CRE, k, j + 1, i)
+                              - u_cr(CRE, k, j - 1, i)) / (3.0 * distance);
+          pcr->b_grad_pc(k, j, i) += bcc(IB2, k, j, i) * dprdy;
+        }
+
+        pmb->pcoord->CenterWidth3(k - 1, j, il, iu, pcr->cwidth1);
+        pmb->pcoord->CenterWidth3(k, j, il, iu, pcr->cwidth);
+        pmb->pcoord->CenterWidth3(k + 1, j, il, iu, pcr->cwidth2);
+        for (int i = il; i <= iu; ++i) {
+          const Real distance = 0.5 * (pcr->cwidth1(i) + pcr->cwidth2(i))
+                               + pcr->cwidth(i);
+          const Real dprdz = (u_cr(CRE, k + 1, j, i)
+                              - u_cr(CRE, k - 1, j, i)) / (3.0 * distance);
+          pcr->b_grad_pc(k, j, i) += bcc(IB3, k, j, i) * dprdz;
+        }
+
+        for (int i = il; i <= iu; ++i) {
+          const Real b1 = bcc(IB1, k, j, i);
+          const Real b2 = bcc(IB2, k, j, i);
+          const Real b3 = bcc(IB3, k, j, i);
+          const Real b_squared = SQR(b1) + SQR(b2) + SQR(b3);
+          const Real inv_sqrt_rho = 1.0 / std::sqrt(prim(IDN, k, j, i));
+          const Real va1 = b1 * inv_sqrt_rho;
+          const Real va2 = b2 * inv_sqrt_rho;
+          const Real va3 = b3 * inv_sqrt_rho;
+          const Real va = std::sqrt(b_squared / prim(IDN, k, j, i));
+
+          Real gradient_sign = 0.0;
+          if (pcr->b_grad_pc(k, j, i) > TINY_NUMBER) {
+            gradient_sign = 1.0;
+          } else if (pcr->b_grad_pc(k, j, i) < -TINY_NUMBER) {
+            gradient_sign = -1.0;
+          }
+          pcr->v_adv(0, k, j, i) = -va1 * gradient_sign;
+          pcr->v_adv(1, k, j, i) = -va2 * gradient_sign;
+          pcr->v_adv(2, k, j, i) = -va3 * gradient_sign;
+
+          if (va < TINY_NUMBER) {
+            pcr->sigma_adv(0, k, j, i) = pcr->max_opacity;
+          } else {
+            pcr->sigma_adv(0, k, j, i) =
+                std::abs(pcr->b_grad_pc(k, j, i))
+                / (std::sqrt(b_squared) * va * (4.0 / 3.0) * invlim
+                   * u_cr(CRE, k, j, i));
+          }
+          pcr->sigma_adv(1, k, j, i) = pcr->max_opacity;
+          pcr->sigma_adv(2, k, j, i) = pcr->max_opacity;
+
+          const Real b12 = std::sqrt(SQR(b1) + SQR(b2));
+          const Real b_total = std::sqrt(b_squared);
+          if (b_total > TINY_NUMBER) {
+            pcr->b_angle(0, k, j, i) = b12 / b_total;
+            pcr->b_angle(1, k, j, i) = b3 / b_total;
+          } else {
+            pcr->b_angle(0, k, j, i) = 1.0;
+            pcr->b_angle(1, k, j, i) = 0.0;
+          }
+          if (b12 > TINY_NUMBER) {
+            pcr->b_angle(2, k, j, i) = b2 / b12;
+            pcr->b_angle(3, k, j, i) = b1 / b12;
+          } else {
+            pcr->b_angle(2, k, j, i) = 0.0;
+            pcr->b_angle(3, k, j, i) = 1.0;
+          }
+        }
+      }
+    }
+  } else {
+    for (int k = kl; k <= ku; ++k) {
+      for (int j = jl; j <= ju; ++j) {
+        pmb->pcoord->CenterWidth1(k, j, il - 1, iu + 1, pcr->cwidth);
+        for (int i = il; i <= iu; ++i) {
+          pcr->sigma_adv(0, k, j, i) = pcr->max_opacity;
+          pcr->sigma_adv(1, k, j, i) = pcr->max_opacity;
+          pcr->sigma_adv(2, k, j, i) = pcr->max_opacity;
+          pcr->v_adv(0, k, j, i) = 0.0;
+          pcr->v_adv(1, k, j, i) = 0.0;
+          pcr->v_adv(2, k, j, i) = 0.0;
+        }
+      }
+    }
+  }
+}
+#endif
+
+Real MyTimeStep(MeshBlock *pmb)
+{
   Mesh *pm = pmb->pmy_mesh;
   Real Tmax = Tmax_arr(0) / T_scale;
   Real LN = LN_arr(0) / (e_scale / (t_scale * SQR(n_scale)));
@@ -1264,3 +1508,39 @@ void DiodeOuterX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
 
   return;
 }
+
+#if CR_ENABLED
+void DiodeCRInnerX3(MeshBlock *pmb, Coordinates *pco, CosmicRay *pcr,
+                    const AthenaArray<Real> &prim, FaceField &b,
+                    AthenaArray<Real> &u_cr, Real time, Real dt,
+                    int is, int ie, int js, int je, int ks, int ke, int ngh) {
+  for (int k = 1; k <= ngh; ++k) {
+    for (int j = js; j <= je; ++j) {
+#pragma omp simd
+      for (int i = is; i <= ie; ++i) {
+        u_cr(CRE, ks-k, j, i) = 0.0;
+        u_cr(CRF1, ks-k, j, i) = 0.0;
+        u_cr(CRF2, ks-k, j, i) = 0.0;
+        u_cr(CRF3, ks-k, j, i) = 0.0;
+      }
+    }
+  }
+}
+
+void DiodeCROuterX3(MeshBlock *pmb, Coordinates *pco, CosmicRay *pcr,
+                    const AthenaArray<Real> &prim, FaceField &b,
+                    AthenaArray<Real> &u_cr, Real time, Real dt,
+                    int is, int ie, int js, int je, int ks, int ke, int ngh) {
+  for (int k = 1; k <= ngh; ++k) {
+    for (int j = js; j <= je; ++j) {
+#pragma omp simd
+      for (int i = is; i <= ie; ++i) {
+        u_cr(CRE, ke+k, j, i) = 0.0;
+        u_cr(CRF1, ke+k, j, i) = 0.0;
+        u_cr(CRF2, ke+k, j, i) = 0.0;
+        u_cr(CRF3, ke+k, j, i) = 0.0;
+      }
+    }
+  }
+}
+#endif
