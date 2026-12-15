@@ -155,7 +155,8 @@ def analyze():
         with h5py.File(filename, 'r') as f:
             data = f['cons'][:]
             if data.dtype != dtype:
-                logger.warning('%s output has unexpected dtype %s', data_format, data.dtype)
+                logger.warning('%s output has unexpected dtype %s',
+                               data_format, data.dtype)
                 analyze_status = False
             if data_format.startswith('float'):
                 ordered_data = np.vstack([
