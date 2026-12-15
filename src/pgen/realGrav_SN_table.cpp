@@ -427,7 +427,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   }
 
   //Load in parameters
-  if (MAGNETIC_FIELDS_ENABLED){
+  if (MAGNETIC_FIELDS_ENABLED) {
     invbeta = pin->GetReal("problem","invbeta");
   } else {
     invbeta = 0.0;
@@ -465,9 +465,9 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   A = pin->GetOrAddReal("problem","A",30.0); // surface density in Msun/pc^2
   B = pin->GetOrAddReal("problem","B",100.0); // scale height in pc
-  C = pin->GetOrAddReal("problem","C",1.0); 
+  C = pin->GetOrAddReal("problem","C",1.0);
   D = pin->GetOrAddReal("problem","D",1.0);
-  E = pin->GetOrAddReal("problem","E",1.0);  
+  E = pin->GetOrAddReal("problem","E",1.0);
   R = pin->GetReal("problem","R");
 
 
@@ -478,10 +478,13 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   max_dt = pin->GetOrAddReal("problem","max_dt",FLT_MAX);
   max_CoolAdRatio = pin->GetOrAddReal("problem","max_CoolAdRatio",0.1);
 
-  Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51/(e_scale*pow(l_scale,3));
-  Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51/(e_scale*pow(l_scale,3));
+  Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51
+           / (e_scale*std::pow(l_scale,3));
+  Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51
+            / (e_scale*std::pow(l_scale,3));
 #if CR_ENABLED
-  Esn_cr = pin->GetOrAddReal("problem","Esn_cr",0.1) * 1.0e51/(e_scale*pow(l_scale,3));
+  Esn_cr = pin->GetOrAddReal("problem","Esn_cr",0.1) * 1.0e51
+           / (e_scale*std::pow(l_scale,3));
   const Real vmax = pin->GetOrAddReal("cr", "vmax", 1.0);
   const Real kappaPerp = pin->GetOrAddReal("cr", "kappaPerp", 3.0e28)
                          / (v_scale * l_scale);
@@ -494,10 +497,11 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "sigmaPerp = " << sigmaPerp << std::endl;
   }
 #endif
-  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
+  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*std::pow(l_scale,3));
   Zsn = pin->GetOrAddReal("problem","Zsn",0.1);
 
-  Real dx = (pin->GetReal("mesh","x1max") - pin->GetReal("mesh","x1min"))/(pin->GetInteger("mesh","nx1"));
+  Real dx = (pin->GetReal("mesh","x1max") - pin->GetReal("mesh","x1min"))
+            / (pin->GetInteger("mesh","nx1"));
   Real guessInjL = pin->GetReal("problem","InjL");
   Real finalInjL = std::pow(3.0 * footprints[0] / (4.0 * PI), 1.0 / 3.0);
   int final_footprint = 0;
@@ -545,8 +549,6 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
           << Esn_cr * e_scale * std::pow(l_scale, 3) << " erg)"
           << std::endl;
   #endif
-
-    
   }
 
   EnrollUserTimeStepFunction(MyTimeStep);
@@ -717,7 +719,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 #if CR_ENABLED
     EnrollUserCRBoundaryFunction(BoundaryFace::outer_x3, DiodeCROuterX3);
 #endif
-  } 
+  }
 
   // Check if Temp_inj will be higher than T_ceil
 
@@ -736,8 +738,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   return;
 }
 
-void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
-{
+void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 #if CR_ENABLED
   pcr->EnrollOpacityFunction(Diffusion);
   pcr->EnrollUserCRSource(CRInjectionSource);
@@ -778,7 +779,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
         Real x1 = pcoord->x1v(i);
         Real T0 = pres0/dens0;
         Real dens = HSEDensity(x3);
-        Real pres = dens * T0 ;
+        Real pres = dens * T0;
 
         phydro->u(IDN, k, j, i) = dens;
         phydro->u(IM1, k, j, i) = 0.0;
@@ -800,7 +801,8 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
           pscalars->s(2, k, j, i) = 0.0;        // cooling-energy diagnostic
         }
 #if CR_ENABLED
-        pcr->u_cr(CRE, k, j, i) = 3.0 * pfloor;  // Initialize to CR energy floor (3*pfloor)
+        // Initialize to CR energy floor (3*pfloor)
+        pcr->u_cr(CRE, k, j, i) = 3.0 * pfloor;
         pcr->u_cr(CRF1, k, j, i) = 0.0;
         pcr->u_cr(CRF2, k, j, i) = 0.0;
         pcr->u_cr(CRF3, k, j, i) = 0.0;
@@ -826,7 +828,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
     }
   }
 #endif
-  
+
   // Add horizontal magnetic field lines, to show streaming and diffusion
   // along magnetic field ines
   if (MAGNETIC_FIELDS_ENABLED) {
@@ -853,9 +855,9 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
             Real x3 = pcoord->x3v(k);
             Real T0 = pres0/dens0;
             Real dens = HSEDensity(x3);
-            Real pres = dens * T0 ;
+            Real pres = dens * T0;
 
-            Real b0 = sqrt(2*pres*invbeta);
+            Real b0 = std::sqrt(2*pres*invbeta);
             pfield->b.x2f(k,j,i) = b0;
           }
         }
@@ -1282,8 +1284,7 @@ void Diffusion(MeshBlock *pmb, AthenaArray<Real> &u_cr,
 }
 #endif
 
-Real MyTimeStep(MeshBlock *pmb)
-{
+Real MyTimeStep(MeshBlock *pmb) {
   Mesh *pm = pmb->pmy_mesh;
   Real Tmax = Tmax_arr(0) / T_scale;
   Real LN = LN_arr(0) / (e_scale / (t_scale * SQR(n_scale)));
