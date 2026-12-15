@@ -18,10 +18,13 @@
 
 exit_on_error=1
 
-upstream_sources() {
-    find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp" \) -not -path "*/fft/plimpton/*" -print |
-        awk 'NR == FNR {excluded["../../src/pgen/" $0 ".cpp"] = 1; next} !($0 in excluded)' ../fork_pgens.txt -
-}
+# Exclude fork-specific problem generators from style checks, matching pgen_compile.py.
+fork_pgen_exclusions=()
+while read -r pgen
+do
+    [[ -z "$pgen" ]] && continue
+    fork_pgen_exclusions+=(-not -path "../../src/pgen/${pgen}.cpp")
+done < ../../tst/fork_pgens.txt
 
 grep -V | grep -q 'GNU grep'; if [ $? -eq 1 ]; then echo "WARNING: 'grep' does not appear to be GNU grep.\nNot all style checks are compatible with BSD grep"; fi
 
@@ -29,7 +32,7 @@ grep -V | grep -q 'GNU grep'; if [ $? -eq 1 ]; then echo "WARNING: 'grep' does n
 echo "Starting Google C++ Style cpplint.py test"
 if [ $exit_on_error -eq 1 ]; then set -e; fi
 # Use "python[23] -u" to prevent buffering of sys.stdout,stderr.write() calls in cpplint.py and mix-up in Jenkins logs,
-upstream_sources | grep -v '/defs.hpp$' | xargs python -u ./cpplint.py --counting=detailed
+find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp" \) -not -path "*/fft/plimpton/*" "${fork_pgen_exclusions[@]}" -not -name "defs.hpp" -print | xargs python -u ./cpplint.py --counting=detailed
 set +e
 echo "End of Google C++ Style cpplint.py test"
 
@@ -88,19 +91,14 @@ do
 
     # To lint each src/ file separately, use:
     # ./cpplint.py --counting=detailed "$file"
-done < <(upstream_sources)
+done < <(find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp" \) -not -path "*/fft/plimpton/*" "${fork_pgen_exclusions[@]}" -print)
 
 echo "End of std::sqrt(), std::cbrt(), \t test"
 
 # Search src/ C++ source code for trailing whitespace errors
 # (Google C++ Style Linter does not check for this, but flake8 via pycodestyle warning W291 will check *.py)
 echo "Checking for trailing whitespace in src/"
-source_files=()
-while IFS= read -r file; do source_files+=("$file"); done < <(
-    find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp*" \) -not -path "*/fft/plimpton/*" -print |
-        awk 'NR == FNR {excluded["../../src/pgen/" $0 ".cpp"] = 1; next} !($0 in excluded)' ../fork_pgens.txt -
-)
-grep -n -E " +$" "${source_files[@]}"
+find ../../src/ -type f \( -name "*.cpp" -o -name "*.hpp*" \) -not -path "*/fft/plimpton/*" "${fork_pgen_exclusions[@]}" -exec grep -n -E " +$" {} +
 if [ $? -ne 1 ]; then echo "ERROR: Found C++ file(s) in src/ with trailing whitespace"; if [ $exit_on_error -eq 1 ]; then exit 1; fi; fi
 echo "End of trailing whitespace test"
 
@@ -131,6 +129,6 @@ echo "Checking for correct file permissions in src/"
 
 # Furthermore, even the latest version of "git ls-tree" will silently fail & return nothing if [<path>...]
 # is in repository but does not match any tree contents.
-git ls-tree -r --full-tree HEAD src/ | awk 'NR == FNR {excluded["src/pgen/" $0 ".cpp"] = 1; next} !($4 in excluded) {print substr($1,4,5), $4}' ../fork_pgens.txt - | grep -v "644"
+git ls-tree -r --full-tree HEAD src/ | awk '{print substr($1,4,5), $4}' | grep -v "644"
 if [ $? -ne 1 ]; then echo "ERROR: Found C++ file(s) in src/ with executable permission"; if [ $exit_on_error -eq 1 ]; then exit 1; fi; fi
 echo "End of file permissions test"
