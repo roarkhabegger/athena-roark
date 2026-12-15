@@ -83,6 +83,7 @@ class MeshBlock {
   friend class ChemRadIntegrator;
   friend class IMRadTaskList;
 #ifdef HDF5OUTPUT
+  template<typename T>
   friend class ATHDF5Output;
 #endif
 
@@ -232,6 +233,7 @@ class Mesh {
   friend class OrbitalAdvection;
   friend class Particles;
 #ifdef HDF5OUTPUT
+  template<typename T>
   friend class ATHDF5Output;
 #endif
 

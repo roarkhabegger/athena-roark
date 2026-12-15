@@ -308,15 +308,16 @@ Outputs::Outputs(Mesh *pm, ParameterInput *pin) {
         if (op.file_type.compare("hst") != 0 && op.file_type.compare("rst") != 0) {
           op.variable = pin->GetString(op.block_name, "variable");
         }
-        op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
-        op.data_format.insert(0, " "); // prepend with blank to separate columns
-
         // Construct new OutputType according to file format
         // NEW_OUTPUT_TYPES: Add block to construct new types here
         if (op.file_type.compare("hst") == 0) {
+          op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
+          op.data_format.insert(0, " "); // prepend with blank to separate columns
           pnew_type = new HistoryOutput(op);
           num_hst_outputs++;
         } else if (op.file_type.compare("tab") == 0) {
+          op.data_format = pin->GetOrAddString(op.block_name, "data_format", "%12.5e");
+          op.data_format.insert(0, " "); // prepend with blank to separate columns
           pnew_type = new FormattedTableOutput(op);
         } else if (op.file_type.compare("vtk") == 0) {
           pnew_type = new VTKOutput(op);
@@ -398,10 +399,10 @@ Outputs::Outputs(Mesh *pm, ParameterInput *pin) {
             vmin_vmax_check(op, pin); // can throw errors
             pnew_type = new ATHDF5Output<std::uint64_t>(op);
           } else {
-            if (Globals::my_rank == 0) {
-              std::cout << "Ignoring unknown data_format '" << op.data_format
-                        << "' in output block '" << op.block_name << "'" << std::endl;
-            }
+            msg << "### FATAL ERROR in Outputs constructor" << std::endl
+                << "Unknown HDF5 data_format '" << op.data_format
+                << "' in output block '" << op.block_name << "'" << std::endl;
+            ATHENA_ERROR(msg);
           }
 #else
           msg << "### FATAL ERROR in Outputs constructor" << std::endl

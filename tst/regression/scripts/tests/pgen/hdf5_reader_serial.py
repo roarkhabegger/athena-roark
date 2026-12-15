@@ -64,6 +64,12 @@ def prepare(**kwargs):
         f.create_dataset(dataset_b1, data=b1_input)
         f.create_dataset(dataset_b2, data=b2_input)
         f.create_dataset(dataset_b3, data=b3_input)
+    with open('../../inputs/mhd/athinput.from_array') as f:
+        format_input = f.read().replace(
+            '<output1>', '<output1>\ndata_format = float32\nvmin = 0\nvmax = 384\n'
+            'mesh_data = true\nxdmf = 1')
+    with open('bin/athinput.from_array_formats', 'w') as f:
+        f.write(format_input)
 
 
 # Run Athena++
@@ -78,6 +84,14 @@ def run(**kwargs):
                  'meshblock/nx3={0}'.format(nx3),
                  'problem/input_filename={0}'.format(filename_input)]
     athena.run('mhd/athinput.from_array', arguments)
+    for data_format in ['float32', 'float64', 'uint8', 'uint64']:
+        format_args = arguments + ['job/problem_id=from_array_' + data_format,
+                                   'output1/data_format=' + data_format]
+        if data_format.startswith('uint'):
+            format_args += ['output1/vmin=0', 'output1/vmax=384']
+        if data_format == 'uint8':
+            format_args += ['output1/mesh_data=false', 'output1/xdmf=0']
+        athena.run('../tst/regression/bin/athinput.from_array_formats', format_args)
 
 
 # Analyze outputs
@@ -134,4 +148,36 @@ def analyze():
         analyze_status = False
     if not np.all(b3_output == b3v):
         analyze_status = False
+
+    for data_format, dtype in [('float32', np.float32), ('float64', np.float64),
+                               ('uint8', np.uint8), ('uint64', np.uint64)]:
+        filename = 'bin/from_array_{}.cons.00000.athdf'.format(data_format)
+        with h5py.File(filename, 'r') as f:
+            data = f['cons'][:]
+            if data.dtype != dtype:
+                logger.warning('%s output has unexpected dtype %s', data_format, data.dtype)
+                analyze_status = False
+            if data_format.startswith('float'):
+                ordered_data = np.vstack([
+                    data[np.where(output_vars_cons == name)[0], ...]
+                    for name in ['dens', 'mom1', 'mom2', 'mom3', 'Etot']])
+                if not np.allclose(ordered_data, cons_input, rtol=1e-6, atol=1e-7):
+                    logger.warning('%s output values differ from input', data_format)
+                    analyze_status = False
+                if f['x1f'].dtype != dtype:
+                    logger.warning('%s coordinate dtype is incorrect', data_format)
+                    analyze_status = False
+            else:
+                density = data[np.where(output_vars_cons == 'dens')[0][0]]
+                momentum = data[np.where(output_vars_cons == 'mom1')[0][0]]
+                if momentum.min() != 0 or density.max() != np.iinfo(dtype).max:
+                    logger.warning('%s output normalization is incorrect', data_format)
+                    analyze_status = False
+                if data_format == 'uint8':
+                    if 'x1f' in f or 'Coordinates' in f.attrs:
+                        logger.warning('uint8 output unexpectedly contains mesh data')
+                        analyze_status = False
+                elif f['x1f'].dtype != np.float64:
+                    logger.warning('uint64 coordinate dtype is incorrect')
+                    analyze_status = False
     return analyze_status

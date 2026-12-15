@@ -16,6 +16,7 @@
 #include <cstdio>  // std::size_t
 #include <limits>
 #include <string>
+#include <type_traits>
 
 // Athena++ headers
 #include "../athena.hpp"
@@ -24,6 +25,9 @@
 #ifdef HDF5OUTPUT
 #include <hdf5.h>
 #if H5_DOUBLE_PRECISION_ENABLED
+#if SINGLE_PRECISION_ENABLED
+#error "Cannot create HDF5 output at higher precision than internal representation"
+#endif
 using H5Real = double;
 #define H5T_NATIVE_REAL H5T_NATIVE_DOUBLE
 #else
@@ -64,6 +68,7 @@ struct OutputParameters {
   bool output_sumx1, output_sumx2, output_sumx3;
   bool include_ghost_zones, cartesian_vector;
   bool orbital_system_output;
+  bool include_mesh_data;
   int islice, jslice, kslice;
   Real x1_slice, x2_slice, x3_slice;
   // TODO(felker): some of the parameters in this class are not initialized in
@@ -83,6 +88,7 @@ struct OutputParameters {
         output_sumx3(false),
         include_ghost_zones(false),
         cartesian_vector(false),
+        include_mesh_data(true),
         islice(0),
         jslice(0),
         kslice(0) {}
@@ -200,10 +206,12 @@ class RestartOutput : public OutputType {
 //! \class ATHDF5Output
 //! \brief derived OutputType class for Athena HDF5 files
 
+template <typename h5out_t>
 class ATHDF5Output : public OutputType {
  public:
   // Function declarations
-  explicit ATHDF5Output(OutputParameters oparams) : OutputType(oparams) {}
+  explicit ATHDF5Output(OutputParameters oparams)
+      : OutputType(oparams), H5Type(get_hdf5_type()), MeshType(get_mesh_type()) {}
   void WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) override;
   void MakeXDMF();
 
@@ -261,11 +269,13 @@ class ATHDF5Output : public OutputType {
                                      std::is_same<T, std::uint64_t>::value,
                                  T>::type
   normalize(const Real data) {
+    if (!(data > output_params.vmin)) return 0;
+    if (data >= output_params.vmax) return std::numeric_limits<T>::max();
     const Real nmax = static_cast<Real>(std::numeric_limits<T>::max());
-    Real out;
-    out = (data - output_params.vmin) * nmax /
-          (output_params.vmax - output_params.vmin);
-    return static_cast<T>(std::max(std::min(out, nmax), 0.0));
+    const Real out = (data - output_params.vmin) /
+                     (output_params.vmax - output_params.vmin) * nmax;
+    if (out >= nmax) return std::numeric_limits<T>::max();
+    return static_cast<T>(out);
   }
 
   // Dispatch function
