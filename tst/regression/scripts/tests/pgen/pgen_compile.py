@@ -16,6 +16,9 @@ pgen_choices = glob.glob(pgen_directory + '*.cpp')
 # remove 'src/pgen/' prefix and '.cpp' extension from each filename
 pgen_choices = set([choice[len(pgen_directory):-4] for choice in pgen_choices])
 
+with open(test + 'tst/fork_pgens.txt') as fork_pgens:
+    pgen_choices -= set(line.strip() for line in fork_pgens)
+
 # Skip --prob=default_pgen; weak attr. may not compile with Intel C++ compiler
 pgen_choices.remove('default_pgen')
 # Skip from_array pgen
