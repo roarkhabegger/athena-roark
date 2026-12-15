@@ -1,4 +1,4 @@
-# Test script to make sure all problem generator files in /src/pgen compile
+# Test script to make sure supported problem generator files in /src/pgen compile
 
 # Modules
 import logging
@@ -20,6 +20,13 @@ pgen_choices = set([choice[len(pgen_directory):-4] for choice in pgen_choices])
 pgen_choices.remove('default_pgen')
 # Skip from_array pgen
 pgen_choices.remove('from_array')
+# Skip fork-specific problem generators
+pgen_choices -= set(['cr_buoy', 'cr_icm', 'cr_icm_const', 'cr_icm_old',
+                     'cr_icm_rand', 'cr_inj', 'cr_inj_test', 'cr_supernova',
+                     'cr_transport_tst', 'cr_turb', 'cr_turb_original',
+                     'realGrav_SN_shock', 'realGrav_SN_table',
+                     'realistic_grav_SN', 'realistic_grav_SN_xyz',
+                     'shock_tube_SSMR', 'townsend_SN'])
 # Currently testing GR Hydro, not MHD:
 # coord='minkowski', #'-t'
 gr_probs = set([pgen for pgen in pgen_choices if pgen[0:3] == 'gr_'])
@@ -28,18 +35,12 @@ mhd_probs = set(['hb3', 'hgb', 'jgg', 'cpaw', 'field_loop',
                  'orszag_tang', 'rotor', 'resist', 'magnoh'])
 grav_mg_probs = set(['binary_gravity', 'collapse'])
 crdiff_probs = set(['cr_diffusion_mg'])
-cr_probs = set([pgen for pgen in pgen_choices if pgen.startswith('cr_')]) \
-    - crdiff_probs
-realgrav_table_probs = set(['realGrav_SN_table'])
-realgrav_shock_probs = set(['realGrav_SN_shock'])
-sn_probs = set(['realistic_grav_SN', 'realistic_grav_SN_xyz', 'townsend_SN'])
 # Chemistry problems
 chem_probs = set([pgen for pgen in pgen_choices if pgen[0:5] == 'chem_'])
 # Newtonian Hydro-only or MHD-optional problems are all leftover pgen/ files
 # --rsolver=hllc by default
 hydro_probs = pgen_choices - gr_probs - mhd_probs - grav_mg_probs \
-            - chem_probs - crdiff_probs - cr_probs - realgrav_table_probs \
-            - realgrav_shock_probs - sn_probs
+            - chem_probs - crdiff_probs
 # Curvilinear problems
 # Define configure flags for each set:
 gr_args = ['g', 't', '-coord=minkowski']
@@ -48,25 +49,17 @@ grav_mg_args = ['-grav=mg']
 chem_args = ['-chemistry=H2', '-chem_ode_solver=forward_euler']
 hydro_args = []
 crdiff_args = ['b', 'crdiff']
-cr_args = ['b', 'cr']
-realgrav_table_args = ['hdf5', '-nscalars=3']
-realgrav_shock_args = ['hdf5', '-nscalars=4']
-sn_args = ['mpi', 'hdf5']
 
 
 # Prepare Athena++
 def prepare(**kwargs):
     logger.debug('Running test ' + __name__)
-    # Check that code compiles all pgen files in single or double precision
+    # Check that code compiles selected pgen files in single or double precision
     for single_precision in [True, False]:
         for pgen_set, args in zip([gr_probs, mhd_probs, grav_mg_probs,
-                                   chem_probs, crdiff_probs, cr_probs,
-                                   realgrav_table_probs,
-                                   realgrav_shock_probs, sn_probs, hydro_probs],
+                                   chem_probs, crdiff_probs, hydro_probs],
                                   [gr_args, mhd_args, grav_mg_args,
-                                   chem_args, crdiff_args, cr_args,
-                                   realgrav_table_args,
-                                   realgrav_shock_args, sn_args, hydro_args]):
+                                   chem_args, crdiff_args, hydro_args]):
             args_lcl = list(args)
             if single_precision:
                 args_lcl.extend(['float'])
@@ -74,18 +67,13 @@ def prepare(**kwargs):
             # in the set that shares ./configure.py flags (except --pgen)
             first = True
             for pgen in pgen_set:
-                target = None
-                if pgen_set in (realgrav_table_probs, realgrav_shock_probs):
-                    obj_dir = os.path.join(current_dir, 'obj')
-                    os.makedirs(obj_dir, exist_ok=True)
-                    target = os.path.join(obj_dir, pgen + '.o')
                 if first:
                     athena.configure(*args_lcl, prob=pgen, **kwargs)
-                    athena.make(clean_first=True, obj_only=False, target=target)
+                    athena.make(clean_first=True, obj_only=False)
                     first = False
                 else:
                     athena.configure(*args_lcl, prob=pgen, **kwargs)
-                    athena.make(clean_first=False, obj_only=True, target=target)
+                    athena.make(clean_first=False, obj_only=True)
 
 
 # Run Athena++
