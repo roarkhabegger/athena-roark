@@ -1,7 +1,7 @@
 # Ruff configuration mirroring the [flake8] section of setup.cfg (flake8 is the reference)
 required-version = "==0.17.1"
 line-length = 90
-extend-exclude = ["cpplint.py"]
+extend-exclude = ["cpplint.py", "make_injection_table.py"]
 
 [lint]
 # pycodestyle's whitespace and blank-line rules (E1, E2, E3) are preview-only in ruff

@@ -26,11 +26,11 @@
 #include "../../athena.hpp"
 #include "../../athena_arrays.hpp"
 #include "../../coordinates/coordinates.hpp"
+#include "../../eos/eos.hpp"
 #include "../../mesh/mesh.hpp"
 #include "../../parameter_input.hpp"
 #include "../../reconstruct/reconstruction.hpp"
 #include "../../utils/utils.hpp"
-#include "../../eos/eos.hpp"
 #include "../cr.hpp"
 
 // class header
@@ -520,7 +520,6 @@ void CRIntegrator::FluxDivergence(const Real wght, AthenaArray<Real> &cr_out) {
     for (int j=js; j<=je; ++j)
 #pragma omp simd
       for (int i=is; i<=ie; ++i) {
-        
         if (cr_out(CRE,k,j,i) < ec_floor)
           cr_out(CRE,k,j,i) = ec_floor;
       }
