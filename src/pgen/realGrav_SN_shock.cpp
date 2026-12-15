@@ -242,6 +242,7 @@ Real gravity_GALPOT(Real z) {
   // return gravity_SILCC(z);
 }
 Real potential_GALPOT(Real z) {
+  Real rh = rh;
   Real rho_0_cgs = rho_0 * (M_sun / std::pow(parsec, 3));
   Real z_peaks = z_peak * parsec * 1000;
   Real gravpin = -1 * A * std::tanh((z_peaks / l_scale) / B) -
@@ -430,7 +431,8 @@ Real Heating(Real z) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
     std::cout << "v Scale    = " << v_scale << std::endl;
@@ -598,7 +600,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   injection_file.close();
 
   Tbins = pin->GetOrAddInteger("problem", "Tbins", 600);
-  const std::string cooling_file =
+  const char cooling_file =
       pin->GetOrAddString("problem", "CoolingFile", "cooling.hdf5");
   int start_file[2] = {0, 20};
   int count_fileY[2] = {Tbins + 1, 1};
@@ -879,8 +881,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   Real gm1 = pmb->peos->GetGamma() - 1;
   Real source_start = 0.0;
   Real source_end = 0.0;
-  const Real time_tolerance =
-      1.0e-12 * std::max(Real(1.0), std::abs(pm->dt));
+  const Real time_tolerance = 1.0e-12 * std::max(1.0, std::abs(pm->dt));
   const bool rk2_final_stage =
       std::abs(time - (pm->time + pm->dt)) <= time_tolerance &&
       std::abs(dt - 0.5 * pm->dt) <= time_tolerance;
@@ -1098,7 +1099,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
                       cons(IDN, k, j, i);
             Real Eth = cons(IEN, k, j, i) - KE - ME;
             Real P_true = gm1 * (Eth);
-            Real dS = std::max(P_true - P_ad, Real(0.0));
+            Real dS = std::max(P_true - P_ad, 0.0);
             cons_scalar(0, k, j, i) += dS / gm1;
           }
         }
@@ -1155,8 +1156,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             }
             cons(IEN, k, j, i) += (T_new - T) * d / (gm1);
             if (NSCALARS > 0) {
-              cons_scalar(1, k, j, i) +=
-                  std::max((T - T_new), Real(0.0)) * d / (gm1);
+              cons_scalar(1, k, j, i) += std::max((T - T_new), 0.0) * d / (gm1);
             }
           }
         }

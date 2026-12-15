@@ -97,7 +97,8 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
     std::cout << "v Scale    = " << v_scale << std::endl;
@@ -156,7 +157,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 }
 
 void MeshBlock::ProblemGenerator(ParameterInput *pin) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
   Mesh *pm = pmy_mesh;
   Real myGamma = pin->GetReal("hydro", "gamma");

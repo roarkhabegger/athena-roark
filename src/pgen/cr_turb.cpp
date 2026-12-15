@@ -168,6 +168,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
 
   for (int k = pmb->ks; k <= pmb->ke; ++k) {
     for (int j = pmb->js; j <= pmb->je; ++j) {
+#pragma omp simd
       for (int i = pmb->is; i <= pmb->ie; ++i) {
         Real d = prim(IDN, k, j, i);
         Real p = prim(IPR, k, j, i);

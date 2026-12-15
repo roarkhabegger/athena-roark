@@ -304,7 +304,7 @@ Real Ec_source(MeshBlock *pmb, int iout) {
 #pragma omp simd
       for (int i = pmb->is; i <= pmb->ie; ++i) {
         Real dens = cons(IDN, k, j, i);
-        Real v_1 = 0.0, v_2 = 0.0, v_3 = 0.0;
+        Real v_1, v_2, v_3 = 0.0;
         if (iout == 2) {
           v_1 = cons(IM1, k, j, i) / dens;
           v_2 = cons(IM2, k, j, i) / dens;
@@ -404,7 +404,8 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);  // Just for print statements
   turb_dedt = pin->GetOrAddReal("turbulence", "dedt", 0.0);
 
   if (CR_ENABLED) {
@@ -468,7 +469,8 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
               const AthenaArray<Real> &prim_scalar,
               const AthenaArray<Real> &bcc, AthenaArray<Real> &cons,
               AthenaArray<Real> &cons_scalar) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
   Real pfloor = pmb->peos->GetPressureFloor();
   Real dfloor = pmb->peos->GetDensityFloor();
@@ -513,14 +515,9 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   if (heating_flag > 0) {
     double global_totdE = 0.0;
     double global_totV = 0.0;
-#ifdef MPI_PARALLEL
     MPI_Allreduce(&totdE, &global_totdE, 1, MPI_DOUBLE, MPI_SUM,
                   MPI_COMM_WORLD);
     MPI_Allreduce(&totV, &global_totV, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-#else
-    global_totdE = totdE;
-    global_totV = totV;
-#endif
 
     // if (rank == 1){
     //   std::cout << "Total Energy Loss: " << global_totdE  <<std::endl;

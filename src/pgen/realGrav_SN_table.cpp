@@ -248,6 +248,7 @@ Real gravity_GALPOT(Real z) {
   // return gravity_SILCC(z);
 }
 Real potential_GALPOT(Real z) {
+  Real rh = rh;
   Real rho_0_cgs = rho_0 * (M_sun / std::pow(parsec, 3));
   Real z_peaks = z_peak * parsec * 1000;
   Real gravpin = -1 * A * std::tanh((z_peaks / l_scale) / B) -
@@ -398,7 +399,8 @@ Real Heating(Real z) {
 }
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
-  int rank = Globals::my_rank;
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   if (rank == 0) {
     std::cout << "Temp Scale = " << T_scale << std::endl;
     std::cout << "v Scale    = " << v_scale << std::endl;
@@ -827,8 +829,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
   Real gm1 = pmb->peos->GetGamma() - 1;
   Real source_start = 0.0;
   Real source_end = 0.0;
-  const Real time_tolerance =
-      1.0e-12 * std::max(Real(1.0), std::abs(pm->dt));
+  const Real time_tolerance = 1.0e-12 * std::max(1.0, std::abs(pm->dt));
   const bool rk2_final_stage =
       std::abs(time - (pm->time + pm->dt)) <= time_tolerance &&
       std::abs(dt - 0.5 * pm->dt) <= time_tolerance;
@@ -961,8 +962,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             if (NSCALARS > 0) {
               cons_scalar(0, k, j, i) +=
                   (T_new - T) * d / (gm1);  // thermal: rho*e follows
-              cons_scalar(2, k, j, i) +=
-                  std::max((T - T_new), Real(0.0)) * d / (gm1);
+              cons_scalar(2, k, j, i) += std::max((T - T_new), 0.0) * d / (gm1);
             }
           }
         }
