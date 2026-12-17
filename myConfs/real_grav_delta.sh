@@ -2,8 +2,9 @@ python3 configure.py \
  --prob=realGrav_SN_table \
  --nghost=4 \
  --eos="adiabatic" \
- --nscalars=2 \
+ --nscalars=3 \
  --flux=lhlld \
+ -cr \
  -b \
  -hdf5 \
  -mpi \

@@ -12,6 +12,7 @@
 // C++ headers
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -351,6 +352,26 @@ void HistoryOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin, bool flag) {
     }
   }
 #endif
+
+  int nan_index = -1;
+  if (Globals::my_rank == 0) {
+    for (int n = 0; n < nhistory_output; ++n) {
+      if (std::isnan(hst_data[n])) {
+        nan_index = n;
+        break;
+      }
+    }
+  }
+#ifdef MPI_PARALLEL
+  MPI_Bcast(&nan_index, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
+  if (nan_index >= 0) {
+    std::stringstream msg;
+    msg << "### FATAL ERROR in function [OutputType::HistoryFile]" << std::endl
+        << "NaN in history output at data index " << nan_index
+        << " (column " << nan_index + 3 << "), time = " << pm->time;
+    ATHENA_ERROR(msg);
+  }
 
   // only the master rank writes the file
   // create filename: "file_basename" + ".hst".  There is no file number.

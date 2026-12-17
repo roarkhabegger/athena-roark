@@ -590,7 +590,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   EnrollUserExplicitSourceFunction(mySource);
 
   if (rank == 0) {
-    std::cout << "Loaded Cooling Function from cooling.hdf5: " << std::endl;
+    std::cout << "Loaded Cooling Function from " << cooling_file << std::endl;
     std::cout << "Tmax = " << Tmax_arr(0) << std::endl;
     std::cout << "LN   = " << LN_arr(0) << std::endl;
     Real Tmax = Tmax_arr(0) / T_scale;
