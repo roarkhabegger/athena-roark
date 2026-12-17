@@ -367,7 +367,8 @@ Real HSEDensity(Real z) {
 }
 
 Real Heating(Real z){
-  Real pos = HeatingRate * std::exp(-1* (potential(z) - potential(0)) * dens0/(pres0 * (1 + invbeta))) ;
+  Real potential = pmb->ruser_mesh_data[0](k,j,i);
+  Real pos = HeatingRate * std::exp(-1* (potential - potential(0)) * dens0/(pres0 * (1 + invbeta))) ;
   return std::max(pos, HeatingMin);
 }
 
@@ -677,13 +678,31 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   return;
 }
 
+
 void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
 #if CR_ENABLED
   pcr->EnrollOpacityFunction(Diffusion);
   pcr->EnrollUserCRSource(CRInjectionSource);
 #endif
-  // AllocateUserOutputVariables(2);
+  AllocateUserOutputVariables(2);
+
+  AllocateIntUserMeshBlockDataField(2);
+  nx1 = pin->GetReal("meshblock", "nx1");  
+  nx2 = pin->GetReal("meshblock", "nx2");
+  nx3 = pin->GetReal("meshblock", "nx3");
+  ruser_meshblock_data[0].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
+  ruser_meshblock_data[1].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
+
+  for(int k=ks; k<=ke; k++) {
+    for(int j=js; j<=je; j++) {
+      for(int i=is; i<=ie; i++) {
+        Real z = pcoord->x3v(k);
+        ruser_meshblock_data[0](k,j,i) = potential(z);
+        ruser_meshblock_data[1](k,j,i) = gravity(z);
+      }
+    }
+  }
   // return;
 }
 
@@ -719,7 +738,16 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
         Real x3 = pcoord->x3v(k);
         Real x1 = pcoord->x1v(i);
         Real T0 = pres0/dens0;
-        Real dens = HSEDensity(x3);
+        Real err = std::abs(potential(x3) - ruser_mesh_data[0](k,j,i)) / potential(x3) ;
+        Real err2 = std::abs(gravity(x3) - ruser_meshblock_data[1](k,j,i)) / std::abs(gravity(x3)) ;
+        if (err > 1e-15) {
+          std::cout << "Error in potential field " << std::endl;
+        }
+        if (err2 > 1e-15) {
+          std::cout << "Error in gravity field" << std::endl;
+        }
+    
+        Real dens = dens0 * std::exp( -1* (potential(x3) - potential(0)) * dens0/(pres0 * (1 + invbeta)));
         Real pres = dens * T0 ;
 
         phydro->u(IDN, k, j, i) = dens;
@@ -909,8 +937,9 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         }
 
         // GRAVITY
-
-        Real grav = gravity(x3);
+        
+        //Real grav = gravity(x3);
+        Real grav = pmb->ruser_mesh_data[1](k,j,i);
         Real src = dt*d*grav;
 
         cons(IM3,k,j,i) += src;
