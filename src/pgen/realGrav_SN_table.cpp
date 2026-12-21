@@ -82,7 +82,6 @@ double Msn;
 double injL;
 Real inj_moment_correction;
 Real max_dt;
-Real max_CoolAdRatio;
 Real de_threshold;   // energy switch: thermal fraction E_th/E below which rho*e is used
 
 
@@ -408,27 +407,29 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     gravity = grav_none;
     potential = pot_none;
   }
-  pot0 = potential(0);
+
 
 
 
   A = pin->GetOrAddReal("problem","A",30.0); // surface density in Msun/pc^2
   B = pin->GetOrAddReal("problem","B",100.0); // scale height in pc
-  C = pin->GetOrAddReal("problem","C",1.0); 
-  D = pin->GetOrAddReal("problem","D",1.0);
-  E = pin->GetOrAddReal("problem","E",1.0);  
-  R = pin->GetReal("problem","R");
+  C = pin->GetOrAddReal("problem","C",0.0); 
+  D = pin->GetOrAddReal("problem","D",0.0);
+  E = pin->GetOrAddReal("problem","E",0.0);  
+  R = pin->GetOrAddReal("problem","R",8.0);
 
+  pot0 = potential(0);
 
   pfloor = pin->GetReal("hydro","pfloor");
   dfloor = pin->GetReal("hydro","dfloor");
   de_threshold = pin->GetOrAddReal("problem","de_threshold",1.0e-2);
 
   max_dt = pin->GetOrAddReal("problem","max_dt",FLT_MAX);
-  max_CoolAdRatio = pin->GetOrAddReal("problem","max_CoolAdRatio",0.1);
 
   Esn_th = pin->GetOrAddReal("problem","Esn_th",0.8) * 1.0e51/(e_scale*pow(l_scale,3));
   Esn_mom = pin->GetOrAddReal("problem","Esn_mom",0.2) * 1.0e51/(e_scale*pow(l_scale,3));
+  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
+  Zsn = pin->GetOrAddReal("problem","Zsn",0.1);
 #if CR_ENABLED
   Esn_cr = pin->GetOrAddReal("problem","Esn_cr",0.1) * 1.0e51/(e_scale*pow(l_scale,3));
   const Real vmax = pin->GetOrAddReal("cr", "vmax", 1.0);
@@ -443,8 +444,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     std::cout << "sigmaPerp = " << sigmaPerp << std::endl;
   }
 #endif
-  Msn = pin->GetOrAddReal("problem","Msn",1.0) * M_sun/(rho_scale*pow(l_scale,3));
-  Zsn = pin->GetOrAddReal("problem","Zsn",0.1);
+  
 
   Real dx = (pin->GetReal("mesh","x1max") - pin->GetReal("mesh","x1min"))/(pin->GetInteger("mesh","nx1"));
   Real guessInjL = pin->GetReal("problem","InjL");
@@ -678,7 +678,7 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 #endif
   AllocateUserOutputVariables(2);
 
-  AllocateIntUserMeshBlockDataField(2);
+  AllocateRealUserMeshBlockDataField(2);
   int nx1 = pin->GetReal("meshblock", "nx1");  
   int nx2 = pin->GetReal("meshblock", "nx2");
   int nx3 = pin->GetReal("meshblock", "nx3");
@@ -950,7 +950,10 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             // Apply ceiling cooling
             // cons(IEN,k,j,i) -= d*d*dt*lambda(T);
             cons(IEN,k,j,i) += (Tceil - T)*d/(gm1);
-            if (NSCALARS > 0) cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
+            if (NSCALARS > 0) {
+              cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
+              cons_scalar(2,k,j,i) += std::max((T-Tceil),0.0)*d/(gm1);
+            }
           } else {
             // get basic temp prediction from operator split
             Real T_heat = myHeat*(gm1)* dt + T;
@@ -958,7 +961,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             Real T_cool = Yinv( Y(T) + dt / tcool );
 
             Real T_new = T + (T_heat-T) + (T_cool-T);
-            Real sign = (myHeat *d*lambda(T)) > 0 ? 1.0 : -1.0;
+            Real sign = (myHeat - d*lambda(T)) > 0 ? 1.0 : -1.0;
 
             // check for near critical temperatures
             int bin1 = std::floor((std::log10(T_heat*T_scale) -2)/ 0.01);
@@ -1057,19 +1060,29 @@ void CRInjectionSource(MeshBlock *pmb, const Real time, const Real dt,
     return;
   }
 
+  const Real time_tolerance =
+      1.0e-12 * std::max(1.0, std::abs(pm->dt));
+  const bool rk2_final_stage =
+      std::abs(dt - 0.5 * pm->dt) <= time_tolerance;
+  const bool rk3_final_stage =
+      std::abs(dt - (2.0 / 3.0) * pm->dt) <= time_tolerance;
+  if (!rk2_final_stage && !rk3_final_stage) {
+    return;
+  }
+
   const Real *injection_times = pm->ruser_mesh_data[0].data();
   const int first_injection = static_cast<int>(
-      std::lower_bound(injection_times, injection_times + NInjections, time)
-      - injection_times);
+      std::lower_bound(injection_times, injection_times + NInjections,
+                       pm->time) - injection_times);
   const int last_injection = static_cast<int>(
       std::lower_bound(injection_times, injection_times + NInjections,
-                       time + pm->dt) - injection_times);
+                       pm->time + pm->dt) - injection_times);
   if (first_injection >= last_injection) {
     return;
   }
 
   const Real injection_volume = 4.0 * PI / 3.0 * std::pow(injL, 3);
-  const Real stage_energy_density = Esn_cr / injection_volume * dt / pm->dt;
+  const Real stage_energy_density = Esn_cr / injection_volume;
   for (int k = pmb->ks; k <= pmb->ke; ++k) {
     const Real x3 = pmb->pcoord->x3v(k);
     for (int j = pmb->js; j <= pmb->je; ++j) {
@@ -1273,7 +1286,9 @@ void DiodeInnerX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) {
         for (int i=il; i<=iu; ++i) {
-          pmb->pscalars->r(0,kl-k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+          pmb->pscalars->r(0,kl-k,j,i) = pfloor/((pmb->peos->GetGamma() - 1.0)*dfloor);
+          pmb->pscalars->r(1,kl-k,j,i) = 0.0;
+          pmb->pscalars->r(2,kl-k,j,i) = 0.0;
         }
       }
     }
@@ -1349,7 +1364,9 @@ void DiodeOuterX3(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim,
     for (int k=1; k<=ngh; ++k) {
       for (int j=jl; j<=ju; ++j) {
         for (int i=il; i<=iu; ++i) {
-          pmb->pscalars->r(0,ku+k,j,i) = pfloor/((pmb->peos->GetGamma()-1.0)*dfloor);
+          pmb->pscalars->r(0,ku+k,j,i) = pfloor/((pmb->peos->GetGamma() - 1.0)*dfloor);
+          pmb->pscalars->r(1,ku+k,j,i) = 0.0;
+          pmb->pscalars->r(2,ku+k,j,i) = 0.0;
         }
       }
     }
