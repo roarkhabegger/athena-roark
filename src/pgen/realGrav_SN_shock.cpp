@@ -393,6 +393,10 @@ Real Heating(Real z){
   return std::max(pos, HeatingMin);
 }
 
+Real MyRad(MeshBlock *pmb, int iout){
+  return pmb->ruser_meshblock_data[0](0);
+}
+
 void Mesh::InitUserMeshData(ParameterInput *pin) {
   int rank;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -670,20 +674,25 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     }
   }
 
+  AllocateRealUserMeshDataField(1);
+  ruser_mesh_data[0].NewAthenaArray(1);
+  AllocateUserHistoryOutput(1);
+  EnrollUserHistoryOutput(0, MyRad, "ShRad",UserHistoryOperation::max);
   return;
 }
 
 void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
-
+  AllocateRealUserMeshBlockDataField(1);
+  ruser_meshblock_data[0].NewAthenaArray(1);
 }
-
-// can just change it to the user out var being potential and gravity, respectively, and the init stuff above will take care of which one
 
 void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
 {
 
 }
+
+
 
 
 void MeshBlock::ProblemGenerator(ParameterInput *pin) {
@@ -801,11 +810,37 @@ void Mesh::UserWorkAfterLoop(ParameterInput *pin) {
 
 //----------------------------------------------------------------------------------------
 void Mesh::UserWorkInLoop(void)
-{
+{ 
+  Real reduced_rad = 0.0;
+  for (int bn=0; bn<nblocal; ++bn) {
+    MeshBlock *pmb = my_blocks(bn);
+    if (pmb->ruser_meshblock_data[0](0) > reduced_rad){
+      reduced_rad = pmb->ruser_meshblock_data[0](0);
+    }
+  }
+
+  if (Globals::my_rank == 0) {
+    MPI_Reduce(MPI_IN_PLACE, &reduced_rad, 1, MPI_ATHENA_REAL,
+                MPI_MAX, 0, MPI_COMM_WORLD);
+  } else {
+    MPI_Reduce(&reduced_rad, &reduced_rad, 1, MPI_ATHENA_REAL,
+                MPI_MAX, 0, MPI_COMM_WORLD);
+  }
+
+  if(Globals::my_rank == 0){
+    ruser_mesh_data[0](0) = reduced_rad;
+  }
+
+  for (int bn=0; bn<nblocal; ++bn) {
+    MeshBlock *pmb = my_blocks(bn);
+    pmb->ruser_meshblock_data[0](0) = ruser_mesh_data[0](0);
+  }
+  return;
 }
 
 void MeshBlock::UserWorkInLoop()
 {
+
 }
 
 
@@ -955,14 +990,14 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
                           + (prim(IVZ,k+1,j,i) - prim(IVZ,k-1,j,i))/(2.0*dx3);
           cons_scalar(0,k,j,i) -= dt*p_best*divv;
           // cons_scalar(3,k,j,i) = div_v;
-          const Real gradZx = std::abs(prim_scalar(1,k,j,i+1) - prim_scalar(1,k,j,i-1))/(2.0*dx1);
-          const Real gradZy = std::abs(prim_scalar(1,k,j+1,i) - prim_scalar(1,k,j-1,i))/(2.0*dx2);
-          const Real gradZz = std::abs(prim_scalar(1,k+1,j,i) - prim_scalar(1,k-1,j,i))/(2.0*dx3);
-          const Real gradZ = gradZx + gradZy + gradZz;
-          const Real minGradZ = 0.1*std::abs(Zsn)/dx1;
-          if (gradZ > minGradZ){
-            cons_scalar(3,k,j,i) = 1.0;
-          }
+          // const Real gradZx = std::abs(prim_scalar(1,k,j,i+1) - prim_scalar(1,k,j,i-1))/(2.0*dx1);
+          // const Real gradZy = std::abs(prim_scalar(1,k,j+1,i) - prim_scalar(1,k,j-1,i))/(2.0*dx2);
+          // const Real gradZz = std::abs(prim_scalar(1,k+1,j,i) - prim_scalar(1,k-1,j,i))/(2.0*dx3);
+          // const Real gradZ = gradZx + gradZy + gradZz;
+          // const Real minGradZ = 0.1*std::abs(Zsn)/dx1;
+          // if (gradZ > minGradZ){
+          //   cons_scalar(3,k,j,i) = 1.0;
+          // }
 
 
           // Calculate heat dissipated and compression ratio
@@ -985,8 +1020,6 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
           bool is_sh = false;
           if (grad_rho_mag > 0) {
             WhereTo(n, up);
-
-            
             const int up_x = up[0];
             const int up_y = up[1];
             const int up_z = up[2];
@@ -1015,10 +1048,26 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             
             is_sh = (divv < 0) && (comp >= 1.0) && (rh_cond >= 0);
           } 
+          Real x10 = pm->ruser_mesh_data[1](0);
+          Real x20 = pm->ruser_mesh_data[2](0);
+          Real x30 = pm->ruser_mesh_data[3](0);
+          Real myRad = std::sqrt(SQR(x1-x10) + SQR(x2-x20) + SQR(x3-x30));
+          Real oldRad = pmb->ruser_meshblock_data[0](0);
+          
 
           if (is_sh) {
+            // cons_scalar(3,k,j,i) = 1.0; 
+            if (myRad > oldRad){
+              pmb->ruser_meshblock_data[0](0) = myRad;
+            }
+          }
+          if ((myRad > 0.75*oldRad) && (myRad < 1.05*oldRad)) {
             cons_scalar(3,k,j,i) = 1.0; 
           }
+
+
+
+          
         }
 
 
@@ -1109,7 +1158,7 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             Real dist = std::sqrt(SQR(x1-x10) + SQR(x2-x20) + SQR(x3-x30));
 
             if (dist <= injL) {
-              
+              cons_scalar(3,k,j,i) = 1.0;
               const Real dmass = Msn / SN_Vol;
               const Real dthermal = Esn_th / SN_Vol;
               cons(IDN,k,j,i) += dmass;
