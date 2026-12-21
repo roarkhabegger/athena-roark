@@ -407,10 +407,6 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     gravity = grav_none;
     potential = pot_none;
   }
-
-
-
-
   A = pin->GetOrAddReal("problem","A",30.0); // surface density in Msun/pc^2
   B = pin->GetOrAddReal("problem","B",100.0); // scale height in pc
   C = pin->GetOrAddReal("problem","C",0.0); 
@@ -418,7 +414,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   E = pin->GetOrAddReal("problem","E",0.0);  
   R = pin->GetOrAddReal("problem","R",8.0);
 
-  pot0 = potential(0);
+  pot0 = potential(0.0);
 
   pfloor = pin->GetReal("hydro","pfloor");
   dfloor = pin->GetReal("hydro","dfloor");
@@ -682,12 +678,12 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
   int nx1 = pin->GetReal("meshblock", "nx1");  
   int nx2 = pin->GetReal("meshblock", "nx2");
   int nx3 = pin->GetReal("meshblock", "nx3");
-  ruser_meshblock_data[0].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
-  ruser_meshblock_data[1].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
+  ruser_meshblock_data[0].NewAthenaArray(nx3 + 2*NGHOST, nx2 + 2*NGHOST, nx1 + 2*NGHOST);
+  ruser_meshblock_data[1].NewAthenaArray(nx3 + 2*NGHOST, nx2 + 2*NGHOST, nx1 + 2*NGHOST);
 
-  for(int k=ks; k<=ke; k++) {
-    for(int j=js; j<=je; j++) {
-      for(int i=is; i<=ie; i++) {
+  for(int k=ks; k<=(ke); k++) {
+    for(int j=js; j<=(je); j++) {
+      for(int i=is; i<=(ie); i++) {
         Real z = pcoord->x3v(k);
         ruser_meshblock_data[0](k,j,i) = potential(z);
         ruser_meshblock_data[1](k,j,i) = gravity(z);
@@ -807,7 +803,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
           for (int i=is; i<=ie; ++i) {
             Real x3 = pcoord->x3v(k);
             Real T0 = pres0/dens0;
-            Real dens = dens0 * std::exp( -1* ( ruser_meshblock_data[0](k,j,i) - pot0) * dens0/(pres0 * (1 + invbeta)));
+            Real dens = dens0 * std::exp( -1* ( potential(x3) - pot0) * dens0/(pres0 * (1 + invbeta)));
             Real pres = dens * T0 ;
 
             Real b0 = sqrt(2*pres*invbeta);
