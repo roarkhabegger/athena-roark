@@ -55,7 +55,8 @@
 //======================================================================================
 
 //Gravitational parameters
-Real A, B, C, D, E, R, rh, rho_0, z_peak, rho_tigress;
+Real A, B, C, D, E, R, rh, rho_0, z_peak, rho_tig;
+Real pot0;
 
 //Initial paramters
 Real pres0, dens0, invbeta, Z0;
@@ -222,19 +223,19 @@ Real potential_SILCC(Real z) {
 //TIGRESS FUNCTIONS
 Real gravity_TIGRESS(Real z) {
   Real g0 = 2*PI*G;
-  //Not sure about if scaling stuff is correct
+  Real R_0 = R * 1000 * l_scale;
   Real zstar = B * parsec ;
-  Real full_rho = rho_tigress * (M_sun/pow(parsec,3));
-  return -1 * g0 * (((2*z*l_scale*full_rho)/(1+pow((z*l_scale/R*l_scale),2))) + ((A*(M_sun/pow(parsec,2))*z*l_scale)/(zstar*(pow((1+pow((z*l_scale/zstar),2)), 0.5))))) / (l_scale / pow(t_scale,2));
+  Real rho_tigress = rho_tig * (M_sun/pow(parsec,3));
+  return -1 * g0 * (((2*z*l_scale*rho_tigress)/(1+pow((z*l_scale/R_0),2))) + ((A*(M_sun/pow(parsec,2))*z*l_scale)/(zstar*(pow((1+pow((z*l_scale/zstar),2)), 0.5))))) / (l_scale / pow(t_scale,2));
   //return gravity_SILCC(z);
 }
 Real potential_TIGRESS(Real z) {
   Real g0 = 2*PI*G*A*(M_sun/pow(parsec,2))/(l_scale / pow(t_scale,2));
   Real zstar = B * parsec;
-  Real R = E * 1000 * parsec;
-  Real full_rho = rho_tigress * (M_sun/pow(parsec,3));
+  Real R_0 = R * 1000 *l_scale;
+  Real rho_tigress = rho_tig * (M_sun/pow(l_scale,3));
   Real rhodm = 2*PI*G* rho_tigress ;
-  return g0*(zstar/l_scale)*(pow((1+pow((z*l_scale/zstar),2)),0.5) - 1) + rhodm * (pow(R*l_scale,2)) * std::log(1 + pow((z*l_scale/R*l_scale),2)) / (l_scale / pow(t_scale,2));
+  return g0*(zstar/l_scale)*(pow((1+pow((z*l_scale/zstar),2)),0.5) - 1) + rhodm * (pow(R_0/l_scale,2)) * std::log(1 + pow(((z*l_scale)/(R_0*l_scale)),2)) / (l_scale / pow(t_scale,2));
   //return potential_SILCC(z);
 }
 
@@ -360,16 +361,6 @@ Real Yinv(Real y) {
 }
 
 
-Real HSEDensity(Real z) {
-  const Real support = 1.0 + invbeta;
-  return dens0 * std::exp(-(potential(z) - potential(0)) * dens0
-                          / (pres0 * support));
-}
-
-Real Heating(Real z){
-  Real pos = HeatingRate * std::exp(-1* (potential(z) - potential(0)) * dens0/(pres0 * (1 + invbeta))) ;
-  return std::max(pos, HeatingMin);
-}
 
 void Mesh::InitUserMeshData(ParameterInput *pin) {
   int rank;
@@ -406,7 +397,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   } else if (Grav_flag == 1) {
     gravity = gravity_TIGRESS;
     potential = potential_TIGRESS;
-    rho_tigress = pin->GetReal("problem", "rho_tigress");
+    rho_tig = pin->GetReal("problem", "rho_tig");
   } else if (Grav_flag == 2) {
     gravity = gravity_GALPOT;
     potential = potential_GALPOT;
@@ -417,6 +408,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     gravity = grav_none;
     potential = pot_none;
   }
+  pot0 = potential(0);
 
 
 
@@ -590,7 +582,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   EnrollUserExplicitSourceFunction(mySource);
 
   if (rank == 0) {
-    std::cout << "Loaded Cooling Function from cooling.hdf5: " << std::endl;
+    std::cout << "Loaded Cooling Function from " << cooling_file << std::endl;
     std::cout << "Tmax = " << Tmax_arr(0) << std::endl;
     std::cout << "LN   = " << LN_arr(0) << std::endl;
     Real Tmax = Tmax_arr(0) / T_scale;
@@ -600,7 +592,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     Real tcool = pow(dens0*gm1 * LN / (Tmax),-1);
     Real Tnp1 = Yinv( Y(Temp0) + dt / tcool );
     Real cool1 = 1/(gm1) * (Temp0 - Tnp1) / dt;
-    Real heat = Heating(0) ;  
+    Real heat = HeatingRate ;  
     Real cool2 = dens0*lambda(Temp0);
     std::cout << "Cooling rate from Yinv = " << cool1 << std::endl;
     std::cout << "Cooling rate at d0, T0 = " << cool2 << std::endl;
@@ -677,13 +669,31 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   return;
 }
 
+
 void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
 #if CR_ENABLED
   pcr->EnrollOpacityFunction(Diffusion);
   pcr->EnrollUserCRSource(CRInjectionSource);
 #endif
-  // AllocateUserOutputVariables(2);
+  AllocateUserOutputVariables(2);
+
+  AllocateIntUserMeshBlockDataField(2);
+  int nx1 = pin->GetReal("meshblock", "nx1");  
+  int nx2 = pin->GetReal("meshblock", "nx2");
+  int nx3 = pin->GetReal("meshblock", "nx3");
+  ruser_meshblock_data[0].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
+  ruser_meshblock_data[1].NewAthenaArray(nx1 + 2*NGHOST, nx2 + 2*NGHOST, nx3 + 2*NGHOST);
+
+  for(int k=ks; k<=ke; k++) {
+    for(int j=js; j<=je; j++) {
+      for(int i=is; i<=ie; i++) {
+        Real z = pcoord->x3v(k);
+        ruser_meshblock_data[0](k,j,i) = potential(z);
+        ruser_meshblock_data[1](k,j,i) = gravity(z);
+      }
+    }
+  }
   // return;
 }
 
@@ -691,15 +701,14 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 
 void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
 {
-  // for(int k=ks; k<=ke; k++) {
-  //   for(int j=js; j<=je; j++) {
-  //     for(int i=is; i<=ie; i++) {
-  //       Real z = pcoord->x3v(k);
-  //       user_out_var(0,k,j,i) = potential(z);
-  //       user_out_var(1,k,j,i) = gravity(z);
-  //     }
-  //   }
-  // }
+  for(int k=ks; k<=ke; k++) {
+    for(int j=js; j<=je; j++) {
+      for(int i=is; i<=ie; i++) {
+        user_out_var(0,k,j,i) = ruser_meshblock_data[0](k,j,i);
+        user_out_var(1,k,j,i) = ruser_meshblock_data[1](k,j,i);
+      }
+    }
+  }
 }
 
 
@@ -719,7 +728,16 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
         Real x3 = pcoord->x3v(k);
         Real x1 = pcoord->x1v(i);
         Real T0 = pres0/dens0;
-        Real dens = HSEDensity(x3);
+        Real err = std::abs(potential(x3) - ruser_meshblock_data[0](k,j,i)) / potential(x3) ;
+        Real err2 = std::abs(gravity(x3) - ruser_meshblock_data[1](k,j,i)) / std::abs(gravity(x3)) ;
+        if (err > 1e-15) {
+          std::cout << "Error in potential field " << std::endl;
+        }
+        if (err2 > 1e-15) {
+          std::cout << "Error in gravity field" << std::endl;
+        }
+    
+        Real dens = dens0 * std::exp( -1* ( ruser_meshblock_data[0](k,j,i) - pot0) * dens0/(pres0 * (1 + invbeta)));
         Real pres = dens * T0 ;
 
         phydro->u(IDN, k, j, i) = dens;
@@ -789,7 +807,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
           for (int i=is; i<=ie; ++i) {
             Real x3 = pcoord->x3v(k);
             Real T0 = pres0/dens0;
-            Real dens = HSEDensity(x3);
+            Real dens = dens0 * std::exp( -1* ( ruser_meshblock_data[0](k,j,i) - pot0) * dens0/(pres0 * (1 + invbeta)));
             Real pres = dens * T0 ;
 
             Real b0 = sqrt(2*pres*invbeta);
@@ -909,8 +927,8 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         }
 
         // GRAVITY
-
-        Real grav = gravity(x3);
+        
+        Real grav = pmb->ruser_meshblock_data[1](k,j,i);
         Real src = dt*d*grav;
 
         cons(IM3,k,j,i) += src;
@@ -921,9 +939,11 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
         if ((d> dfloor) && (p_best> pfloor) ) {
         // if (d> dfloor)  {
           Real T = p_best/d;
+          Real myHeat = std::max(HeatingRate * std::exp( -1* ( pmb->ruser_meshblock_data[0](k,j,i) - pot0) * dens0/(pres0 * (1 + invbeta))), HeatingMin);
+            
           if (T <= Tfloor) {
             // Below the floor, disable cooling but continue heating.
-            Real T_new = T + Heating(x3)*gm1*dt;
+            Real T_new = T + gm1*dt * myHeat ;
             cons(IEN,k,j,i) += (T_new - T)*d/(gm1);
             if (NSCALARS > 0) cons_scalar(0,k,j,i) += (T_new - T)*d/(gm1);
           } else if (T >= Tceil) {
@@ -933,19 +953,19 @@ void mySource(MeshBlock *pmb, const Real time, const Real dt,
             if (NSCALARS > 0) cons_scalar(0,k,j,i) += (Tceil - T)*d/(gm1);
           } else {
             // get basic temp prediction from operator split
-            Real T_heat = Heating(x3)*(gm1)* dt + T;
+            Real T_heat = myHeat*(gm1)* dt + T;
             Real tcool = pow(d*gm1 * LN / (Tmax),-1);
             Real T_cool = Yinv( Y(T) + dt / tcool );
 
             Real T_new = T + (T_heat-T) + (T_cool-T);
-            Real sign = (Heating(x3) - d*lambda(T)) > 0 ? 1.0 : -1.0;
+            Real sign = (myHeat *d*lambda(T)) > 0 ? 1.0 : -1.0;
 
             // check for near critical temperatures
             int bin1 = std::floor((std::log10(T_heat*T_scale) -2)/ 0.01);
             int bin2 = std::floor((std::log10(T_cool*T_scale) -2)/ 0.01);
             for (int b =bin2; b <= bin1; b++) {
               if ((b >= 0) && (b < Tbins)) {
-                Real Tcrit = std::pow(Heating(x3) /(Lks(b) * d / lam_scale ), 1.0/(aks(b))) * T_scale;
+                Real Tcrit = std::pow(myHeat /(Lks(b) * d / lam_scale ), 1.0/(aks(b))) * T_scale;
                 if ((Tcrit>=Tlows(b)) && (Tcrit<=Tupps(b)) && aks(b) > 1.0) {
                   Real crit_sign = (Tcrit/T_scale - T) > 0 ? 1.0 : -1.0;
                   if (sign == crit_sign) { 
@@ -1233,44 +1253,7 @@ Real MyTimeStep(MeshBlock *pmb)
     const Real dx = pmb->pcoord->dx1v(pmb->is);
     inj_dt = pm->cfl_number * dx / signal_speed;
   } 
-  // return std::min(max_dt, inj_dt);
-//   Real cool_dt = FLT_MAX;
-//   Real adiabatic_dt = FLT_MAX;
-//   for (int k=pmb->ks; k<=pmb->ke; ++k) {
-//     for (int j=pmb->js; j<=pmb->je; ++j) {
-// #pragma omp simd
-//       for (int i=pmb->is; i<=pmb->ie; ++i) {
-//         Real d = prim(IDN,k,j,i);
-//         Real p = prim(IPR,k,j,i);
-//         Real v = std::sqrt(SQR(prim(IVX,k,j,i)) + SQR(prim(IVY,k,j,i)) + SQR(prim(IVZ,k,j,i)));
-//         Real dx = pmb->pcoord->dx1v(i);
-//         Real x3 = pmb->pcoord->x3v(k);
-        
-//         if ((d> dfloor) && (p> pfloor) ) {
-//         // if (d> dfloor)  {
-//           Real T = p/d;
-//           if ((T > Tfloor) && (T < Tceil) && (pm->dt > 0.0)) {
-//             Real tcool = std::pow(d*gm1*LN/Tmax, -1.0);
-//             Real T_townsend = Yinv(Y(T) + pm->dt/tcool);
-//             Real T_pred = T_townsend + gm1*Heating(x3)*pm->dt;
-//             Real cooling_rate = d*std::abs(T_pred - T)/(gm1*pm->dt);
-//             Real signal_speed = std::sqrt((gm1+1)*p/d) + v;
-//             if ((cooling_rate > 0.0) && (signal_speed > 0.0)) {
-//               Real dt_cool = (p/gm1)/cooling_rate;
-//               Real dt_ad = dx/signal_speed;
-//               // Very fast cooling is handled by the Townsend update. Cooling
-//               // restricts dt only when its timescale is comparable to or
-//               // slower than the local fluid timescale.
-//               if ((dt_cool/dt_ad >= max_CoolAdRatio) && (dt_cool/dt_ad < 1.0)) {
-//                 cool_dt = std::min(cool_dt, pm->cfl_number*dt_cool);
-//               }
-//             }
-//           }
-//         }
-//       }
-//     }
-//   }
-  // return std::min(max_dt, std::min(inj_dt, cool_dt));
+  
   return std::min(max_dt, inj_dt);
   
 
