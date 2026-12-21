@@ -535,7 +535,7 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     }
     ++NInjections;
   }
-  AllocateRealUserMeshDataField(4);
+  AllocateRealUserMeshDataField(5);
   for (int n = 0; n < 4; ++n) {
     ruser_mesh_data[n].NewAthenaArray(NInjections);
   }
@@ -674,8 +674,8 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
     }
   }
 
-  AllocateRealUserMeshDataField(1);
-  ruser_mesh_data[0].NewAthenaArray(1);
+  ruser_mesh_data[4].NewAthenaArray(1);
+  ruser_mesh_data[4](0) = 0.0;
   AllocateUserHistoryOutput(1);
   EnrollUserHistoryOutput(0, MyRad, "ShRad",UserHistoryOperation::max);
   return;
@@ -685,6 +685,7 @@ void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
 {
   AllocateRealUserMeshBlockDataField(1);
   ruser_meshblock_data[0].NewAthenaArray(1);
+  ruser_meshblock_data[0](0) = 0.0;
 }
 
 void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
@@ -819,21 +820,14 @@ void Mesh::UserWorkInLoop(void)
     }
   }
 
-  if (Globals::my_rank == 0) {
-    MPI_Reduce(MPI_IN_PLACE, &reduced_rad, 1, MPI_ATHENA_REAL,
-                MPI_MAX, 0, MPI_COMM_WORLD);
-  } else {
-    MPI_Reduce(&reduced_rad, &reduced_rad, 1, MPI_ATHENA_REAL,
-                MPI_MAX, 0, MPI_COMM_WORLD);
-  }
-
-  if(Globals::my_rank == 0){
-    ruser_mesh_data[0](0) = reduced_rad;
-  }
+  Real global_rad = 0.0;
+  MPI_Allreduce(&reduced_rad, &global_rad, 1, MPI_ATHENA_REAL,
+                MPI_MAX, MPI_COMM_WORLD);
+  ruser_mesh_data[4](0) = global_rad;
 
   for (int bn=0; bn<nblocal; ++bn) {
     MeshBlock *pmb = my_blocks(bn);
-    pmb->ruser_meshblock_data[0](0) = ruser_mesh_data[0](0);
+    pmb->ruser_meshblock_data[0](0) = global_rad;
   }
   return;
 }
